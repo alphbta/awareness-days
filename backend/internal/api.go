@@ -41,6 +41,7 @@ func (a *API) Router() http.Handler {
 			r.Use(a.authMiddleware)
 			r.Get("/me", a.me)
 			r.Get("/meetings", a.listMeetings)
+			r.Get("/users", a.listUsers)
 			r.Post("/meetings", a.createMeeting)
 			r.Get("/meetings/{token}/ws", a.meetingWS)
 		})

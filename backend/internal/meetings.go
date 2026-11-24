@@ -41,7 +41,7 @@ func (a *API) meetingLink(token string) string {
 // @Accept json
 // @Produce json
 // @Param meeting body schemas.CreateMeetingRequest true "Данные встречи"
-// @Success 201 {object} schemas.Meeting
+// @Success 201 {object} Meeting
 // @Failure 400 "invalid json / title is required / startsAt must be in the future / host not found"
 // @Failure 401 "unauthorized"
 // @Failure 403 "only organizers can create meetings"
@@ -123,7 +123,7 @@ func (a *API) createMeeting(w http.ResponseWriter, r *http.Request) {
 // @Tags meetings
 // @Security BearerAuth
 // @Produce json
-// @Success 200 {array} schemas.Meeting
+// @Success 200 {array} Meeting
 // @Failure 401 "unauthorized"
 // @Failure 500 "could not load meetings"
 // @Router /api/meetings [get]

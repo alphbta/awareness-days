@@ -99,7 +99,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/schemas.Meeting"
+                                "$ref": "#/definitions/internal.Meeting"
                             }
                         }
                     },
@@ -143,7 +143,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/schemas.Meeting"
+                            "$ref": "#/definitions/internal.Meeting"
                         }
                     },
                     "400": {
@@ -168,7 +168,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Открывает WebSocket к комнате встречи ({token} — последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ?token=<jwt>.\n\nКлиент → сервер: {\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}.\nСервер → клиент: {\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]} (при входе, по одному на чат),\n{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}\nи {\"type\":\"error\",\"error\":\"...\"}.",
+                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.\n\nКлиент → сервер: ` + "`" + `{\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}` + "`" + `.\nСервер → клиент: ` + "`" + `{\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]}` + "`" + ` (при входе, по одному на чат),\n` + "`" + `{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}` + "`" + `\nи ` + "`" + `{\"type\":\"error\",\"error\":\"...\"}` + "`" + `.",
                 "tags": [
                     "meetings"
                 ],
@@ -195,6 +195,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Отсортирован по алфавиту.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Список ведущих",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/schemas.UserResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "500": {
+                        "description": "could not load meetings"
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "tags": [
@@ -216,6 +250,43 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "internal.Meeting": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "host": {
+                    "$ref": "#/definitions/internal.MeetingHost"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "startsAt": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal.MeetingHost": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
         "schemas.CreateMeetingRequest": {
             "type": "object",
             "properties": {
@@ -228,7 +299,6 @@ const docTemplate = `{
                     "example": "3f1c0c3e-6a3b-4c53-9d63-3a0f8d3c3a11"
                 },
                 "startsAt": {
-                    "description": "RFC 3339, с часовым поясом",
                     "type": "string",
                     "example": "2026-12-01T10:00:00+05:00"
                 },
@@ -249,43 +319,6 @@ const docTemplate = `{
                 }
             }
         },
-        "schemas.Meeting": {
-            "type": "object",
-            "properties": {
-                "createdAt": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "host": {
-                    "$ref": "#/definitions/schemas.MeetingHost"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "link": {
-                    "type": "string"
-                },
-                "startsAt": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
-        "schemas.MeetingHost": {
-            "type": "object",
-            "properties": {
-                "displayName": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "schemas.RegisterRequest": {
             "type": "object",
             "properties": {
@@ -299,14 +332,17 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
-        }
-    },
-    "securityDefinitions": {
-        "BearerAuth": {
-            "description": "Формат: Bearer <token>",
-            "type": "apiKey",
-            "name": "Authorization",
-            "in": "header"
+        },
+        "schemas.UserResponse": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
         }
     }
 }`
