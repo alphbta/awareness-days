@@ -5,10 +5,9 @@ import {
 } from 'lucide-react';
 import { tokenStorage } from './api';
 
-// Страница подключения: /dashboard/join?id=<meetingId>
-// Логика: превью камеры (getUserMedia), выбор устройств, живой уровень микрофона
-// (AnalyserNode), тест динамиков (WebAudio + setSinkId при поддержке),
-// подключение → комната встречи → выход с завершением встречи в localStorage.
+// Страница подключения: /meetings/:linkToken
+// Логика: превью камеры (getUserMedia), выбор устройств, подключение к WS-чату.
+// ВНИМАНИЕ: Для видеосвязи (LiveKit) нужен эндпоинт от бэкенда.
 
 interface Meeting {
   id: string;
@@ -23,9 +22,7 @@ interface Meeting {
 
 type DeviceState = 'loading' | 'ready' | 'denied' | 'missing' | 'error';
 
-const STORAGE_MEETINGS = 'awareness-days-meetings';
 const STORAGE_SETTINGS = 'awareness-days-device-settings';
-const STORAGE_ACTIVE = 'awareness-days-active-meeting';
 
 function errToState(e: unknown): DeviceState {
   const name = (e as { name?: string })?.name;
@@ -34,7 +31,7 @@ function errToState(e: unknown): DeviceState {
   return 'error';
 }
 
-/* ---------- Выбор устройства (дропдаун в стилистике приложения) ---------- */
+/* ---------- Выбор устройства ---------- */
 function DeviceSelect(props: {
   value: string;
   devices: MediaDeviceInfo[];
@@ -131,6 +128,10 @@ function LevelMeter({ level, active }: { level: number; active: boolean }) {
 function JoinMeeting() {
   const [user] = useState({ id: 'test-id', displayName: 'Иван Ведущий', role: 'organizer' });
   const [meeting, setMeeting] = useState<Meeting | null>(null);
+  
+  // --- СОСТОЯНИЯ ДЛЯ ЧАТА ---
+  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
 
   // Устройства
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
@@ -174,11 +175,20 @@ function JoinMeeting() {
 
   /* ---------- Загрузка встречи и настроек ---------- */
   useEffect(() => {
-    const list: Meeting[] = JSON.parse(localStorage.getItem(STORAGE_MEETINGS) || '[]');
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id') || localStorage.getItem(STORAGE_ACTIVE);
-    const found = list.find((m) => m.id === id) || list.find((m) => m.status !== 'completed') || null;
-    setMeeting(found);
+    // Берем токен из URL: /meetings/abc123 -> abc123
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const linkToken = pathParts[pathParts.length - 1]; 
+    
+    // Заглушка, так как мы пока не получаем данные встречи с бэкенда по токену
+    setMeeting({
+      id: linkToken || 'unknown',
+      title: 'Встреча',
+      date: '',
+      time: '',
+      host: 'Ведущий',
+      participants: 0,
+      status: 'scheduled'
+    });
 
     try {
       const s = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || 'null');
@@ -202,10 +212,10 @@ function JoinMeeting() {
       setCamId((prev) => prev || c[0]?.deviceId || '');
       setMicId((prev) => prev || m[0]?.deviceId || '');
       setSpeakerId((prev) => prev || s[0]?.deviceId || '');
-    } catch { /* enumerate недоступен — работаем с устройствами по умолчанию */ }
+    } catch { /* enumerate недоступен */ }
   };
 
-  /* ---------- Камера ---------- */
+  /* ---------- Камера и Микрофон ---------- */
   const stopVideo = () => {
     videoStreamRef.current?.getTracks().forEach((t) => t.stop());
     videoStreamRef.current = null;
@@ -230,7 +240,6 @@ function JoinMeeting() {
     }
   };
 
-  // track.enabled выставляется отдельным эффектом после готовности
   const micOnRefSafe = (v: boolean) => v;
 
   useEffect(() => {
@@ -241,7 +250,6 @@ function JoinMeeting() {
     audioStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = micOn; });
   }, [micOn, audioStream]);
 
-  /* ---------- Микрофон ---------- */
   const stopAudio = () => {
     audioStreamRef.current?.getTracks().forEach((t) => t.stop());
     audioStreamRef.current = null;
@@ -281,6 +289,11 @@ function JoinMeeting() {
       if (testTimerRef.current) window.clearTimeout(testTimerRef.current);
       if (joinTimerRef.current) window.clearTimeout(joinTimerRef.current);
       testCleanupRef.current?.();
+      
+      // Закрываем WS при размонтировании
+      if (wsRef.current) {
+        wsRef.current.close();
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -382,17 +395,68 @@ function JoinMeeting() {
     }, 750);
   };
 
-  /* ---------- Подключение ---------- */
+  /* ---------- ПОДКЛЮЧЕНИЕ (WebSocket) ---------- */
   const handleJoin = () => {
     if (joining || joined) return;
     setJoining(true);
     localStorage.setItem(STORAGE_SETTINGS, JSON.stringify({ camOn, micOn, mirrored, volume, camId, micId, speakerId }));
-    if (meeting) localStorage.setItem(STORAGE_ACTIVE, meeting.id);
-    joinTimerRef.current = window.setTimeout(() => {
-      setJoined(true);
+    
+    // 1. Получаем токен встречи из URL
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const linkToken = pathParts[pathParts.length - 1];
+    
+    // 2. Получаем JWT токен пользователя
+    const jwt = tokenStorage.get();
+
+    if (!linkToken || !jwt) {
+      alert('Ошибка: нет токена встречи или вы не авторизованы');
       setJoining(false);
-      setElapsed(0);
-    }, 900);
+      return;
+    }
+
+    // 3. Формируем URL для WS (ws://localhost:8080/api/meetings/{token}/ws?token={jwt})
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+    const wsProtocol = apiUrl.startsWith('https') ? 'wss:' : 'ws:';
+    const wsHost = apiUrl.replace(/^https?:\/\//, '');
+    const wsUrl = `${wsProtocol}//${wsHost}/api/meetings/${linkToken}/ws?token=${jwt}`;
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        console.log('WebSocket подключен');
+        setJoined(true);
+        setJoining(false);
+        setElapsed(0);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          console.log('WS Message:', data);
+          if (data.type === 'history' || data.type === 'message') {
+             setChatMessages((prev) => [...prev, data]); // Простейший сбор сообщений
+          }
+        } catch (e) {
+          console.error('Не удалось распарсить сообщение', e);
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.error('WS Error:', err);
+        alert('Ошибка подключения к чату');
+        setJoining(false);
+      };
+      
+      ws.onclose = () => {
+        console.log('WebSocket закрыт');
+      };
+
+    } catch (error) {
+      console.error(error);
+      setJoining(false);
+    }
   };
 
   useEffect(() => {
@@ -407,19 +471,15 @@ function JoinMeeting() {
     audioStreamRef.current?.getTracks().forEach((t) => t.stop());
     if (testTimerRef.current) window.clearTimeout(testTimerRef.current);
     testCleanupRef.current?.();
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
   };
 
   const goBack = () => { stopAll(); window.location.href = '/dashboard'; };
 
   const leaveMeeting = () => {
     stopAll();
-    if (meeting) {
-      const list: Meeting[] = JSON.parse(localStorage.getItem(STORAGE_MEETINGS) || '[]');
-      localStorage.setItem(STORAGE_MEETINGS, JSON.stringify(
-        list.map((m) => (m.id === meeting.id ? { ...m, status: 'completed' as const } : m)),
-      ));
-      localStorage.removeItem(STORAGE_ACTIVE);
-    }
     window.location.href = '/dashboard';
   };
 
@@ -466,6 +526,7 @@ function JoinMeeting() {
   if (joined) {
     return (
       <div className="dash-page">
+        {/* ... Шапка без изменений ... */}
         <header className="dash-header">
           <div className="dash-brand">
             <svg className="dash-brand-icon" width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -506,7 +567,7 @@ function JoinMeeting() {
                 <span>{user.displayName} (вы)</span>
               </div>
               <div className="room-waiting">
-                <span>Ожидаем участников</span>
+                <span>Чат подключен</span>
                 <span className="room-dots"><i /><i /><i /></span>
               </div>
             </div>
@@ -533,6 +594,15 @@ function JoinMeeting() {
                 <span>Завершить</span>
               </button>
             </div>
+            
+            {/* Отладочный вывод сообщений чата */}
+            <div style={{ marginTop: '20px', padding: '10px', background: '#f5f5f5', borderRadius: '8px', maxHeight: '200px', overflowY: 'auto' }}>
+              <h3 style={{ marginBottom: '10px' }}>Сообщения чата (WebSocket):</h3>
+              {chatMessages.length === 0 ? <p>Нет сообщений</p> : chatMessages.map((m, i) => (
+                <div key={i} style={{ fontSize: '12px' }}>{JSON.stringify(m)}</div>
+              ))}
+            </div>
+
           </div>
         </main>
       </div>
@@ -543,6 +613,7 @@ function JoinMeeting() {
   return (
     <div className="dash-page">
       <header className="dash-header">
+        {/* ... Шапка без изменений ... */}
         <div className="dash-brand">
           <svg className="dash-brand-icon" width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M8 0C5.87827 0 3.84344 0.842855 2.34315 2.34315C0.842855 3.84344 0 5.87827 0 8V36C0 38.1217 0.842855 40.1566 2.34315 41.6569C3.84344 43.1571 5.87827 44 8 44H36C38.1217 44 40.1566 43.1571 41.6569 41.6569C43.1571 40.1566 44 38.1217 44 36V8C44 5.87827 43.1571 3.84344 41.6569 2.34315C40.1566 0.842855 38.1217 0 36 0H8ZM7 15.522C7 14.392 7.916 13.478 9.046 13.478H24.046C25.3116 13.478 26.5254 13.9808 27.4203 14.8757C28.3152 15.7706 28.818 16.9844 28.818 18.25V28.478C28.818 29.606 27.902 30.522 26.772 30.522H11.772C10.5064 30.522 9.29261 30.0192 8.39769 29.1243C7.50276 28.2294 7 27.0156 7 25.75V15.522ZM35.364 14.022C35.516 13.9078 35.6968 13.8382 35.8862 13.8211C36.0756 13.804 36.266 13.8401 36.436 13.9253C36.6059 14.0105 36.7488 14.1415 36.8484 14.3034C36.9481 14.4653 37.0006 14.6519 37 14.842V29.158C37.0006 29.3481 36.9481 29.5347 36.8484 29.6966C36.7488 29.8585 36.6059 29.9895 36.436 30.0747C36.266 30.1599 36.0756 30.196 35.8862 30.1789C35.6968 30.1618 35.516 30.0922 35.364 29.978L31 26.702C30.7454 26.512 30.5386 26.2651 30.3963 25.9811C30.2539 25.6971 30.1798 25.3837 30.18 25.066V18.93C30.18 18.286 30.484 17.68 31 17.294L35.364 14.022Z" fillRule="evenodd" clipRule="evenodd" fill="#3474EC" />

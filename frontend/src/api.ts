@@ -1,6 +1,6 @@
 import type { AuthResponse, User } from './types';
 
-const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 const TOKEN_KEY = 'awareness-days-token';
 
 interface ApiErrorBody {
@@ -50,8 +50,26 @@ function translateError(message: string): string {
     'email, displayName and password (10+ chars) are required': 'Заполните все поля. Пароль должен содержать не менее 10 символов.',
     'unauthorized': 'Сессия завершена. Войдите снова.',
     'user not found': 'Пользователь не найден.',
+    'only organizers can create meetings': 'Только организаторы могут создавать встречи.',
+    'title is required': 'Введите название встречи.',
+    'startsAt must be in the future': 'Дата и время встречи должны быть в будущем.',
+    'host not found': 'Ведущий не найден.',
   };
   return known[message] ?? message;
+}
+
+// --- ТИПЫ ДЛЯ ВСТРЕЧ ---
+export interface MeetingResponse {
+  id: string;
+  title: string;
+  description: string;
+  startsAt: string;
+  createdAt: string;
+  link: string;
+  host: {
+    id: string;
+    displayName: string;
+  };
 }
 
 export const authApi = {
@@ -70,7 +88,28 @@ export const authApi = {
   me: () => request<User>('/api/me'),
 
   health: async () => {
-    const response = await fetch(`${API_URL}/healthz`);
+    const response = await fetch(`${API_URL}/health`);
     return response.ok;
   },
+};
+
+// --- API ДЛЯ ВСТРЕЧ ---
+export const meetingApi = {
+  create: (data: { title: string; description: string; startsAt: string; hostId: string }) =>
+    request<MeetingResponse>('/api/meetings', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  list: () => request<MeetingResponse[]>('/api/meetings'),
+};
+
+// --- API ДЛЯ ПОЛЬЗОВАТЕЛЕЙ ---
+export interface UserResponse {
+  id: string;
+  displayName: string;
+}
+
+export const userApi = {
+  list: () => request<UserResponse[]>('/api/users'),
 };

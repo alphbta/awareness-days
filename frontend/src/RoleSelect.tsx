@@ -53,23 +53,28 @@ function RoleSelect() {
           setError('Введите логин и пароль.');
           return;
         }
-        // Реальная авторизация ведущего через API
         const result = await authApi.login(login.trim().toLowerCase(), password);
-        // Сохраняем JWT-токен для дальнейших запросов и восстановления сессии
         tokenStorage.set(result.token);
-        localStorage.setItem(
-          'awareness-days-role-pending',
-          JSON.stringify({ role, displayName: result.user.displayName || trimmedName }),
-        );
+        localStorage.setItem('awareness-days-role-pending', JSON.stringify({ role, displayName: result.user.displayName || trimmedName }));
+        window.location.href = '/dashboard';
       } else {
-        // Для участника просто сохраняем данные в локальное хранилище
-        localStorage.setItem(
-          'awareness-days-role-pending',
-          JSON.stringify({ role, displayName: trimmedName }),
-        );
+        // ДЛЯ УЧАСТНИКА: Бэкенд требует JWT. 
+        // Регистрируем гостя на лету (или логиним, если он уже есть)
+        const guestEmail = `guest_${Date.now()}@test.ru`;
+        const guestPassword = 'password12345'; // Минимум 10 символов
+        
+        try {
+          const result = await authApi.register(guestEmail, guestPassword, trimmedName);
+          tokenStorage.set(result.token);
+        } catch (err) {
+          // Если вдруг ошибка, пробуем залогиниться (на случай если email совпал)
+          const result = await authApi.login(guestEmail, guestPassword);
+          tokenStorage.set(result.token);
+        }
+
+        localStorage.setItem('awareness-days-role-pending', JSON.stringify({ role, displayName: trimmedName }));
+        window.location.href = '/'; // Или на страницу ожидания встречи
       }
-      // Перенаправляем на главную, где App.tsx подхватит токен
-      window.location.href = role === 'organizer' ? '/dashboard' : '/';
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось выполнить вход.');
     } finally {
