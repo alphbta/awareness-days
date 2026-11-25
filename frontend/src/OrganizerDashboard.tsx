@@ -29,11 +29,18 @@ function OrganizerDashboard() {
     const fetchData = async () => {
       try {
         const currentUser = await authApi.me();
+        
+        // ПРОВЕРКА РОЛИ: Если это не организатор, не пускаем сюда
+        if (currentUser.role !== 'organizer') {
+          alert('У вас нет прав для доступа к панели организатора.');
+          window.location.href = '/'; // Кидаем на главную (или на страницу ожидания)
+          return;
+        }
+
         setUser(currentUser);
 
         const meetingsData = await meetingApi.list();
         
-        // Обогащаем данные для отображения (парсим дату и статус)
         const now = Date.now();
         const DAY = 24 * 60 * 60 * 1000;
         
@@ -50,9 +57,22 @@ function OrganizerDashboard() {
 
         setMeetings(enrichedMeetings);
       } catch (err) {
-        console.error(err);
-        // Если токена нет - на страницу входа
-        window.location.href = '/login';
+        console.error('Ошибка загрузки:', err);
+        
+        // Безопасно достаем текст ошибки (исправляет ошибку TS)
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        
+        const isAuthError = errorMessage.includes('Сессия завершена') || 
+                            errorMessage.includes('unauthorized') ||
+                            errorMessage.includes('Пользователь не найден');
+        
+        if (isAuthError) {
+          tokenStorage.clear(); 
+          window.location.href = '/login';
+        } else {
+          // ТЕПЕРЬ ТУТ НЕТ ОШИБКИ TS
+          alert('Ошибка при загрузке данных с сервера: ' + errorMessage);
+        }
       }
     };
     
