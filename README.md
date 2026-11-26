@@ -63,3 +63,10 @@ Vite проксирует `/api` и `/healthz` на `http://localhost:8080`.
 - `GET /api/me` — заголовок `Authorization: Bearer <token>`
 
 Для регистрации backend требует пароль длиной не менее 10 символов.
+
+## Генерация API-спецификации
+
+Перейдите в папку `/backend` и выполните команду:
+```bash
+swag init -g internal/api.go
+```

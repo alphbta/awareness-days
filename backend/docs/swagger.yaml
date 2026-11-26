@@ -1,3 +1,4 @@
+basePath: /
 definitions:
   internal.Meeting:
     properties:
@@ -61,8 +62,12 @@ definitions:
       id:
         type: string
     type: object
+host: localhost:8080
 info:
   contact: {}
+  description: API для управления мероприятием "Дни информирования"
+  title: Awareness Days
+  version: "1.0"
 paths:
   /api/auth/login:
     post:
@@ -219,4 +224,12 @@ paths:
       summary: Проверка здоровья сервиса
       tags:
       - health
+schemes:
+- http
+securityDefinitions:
+  BearerAuth:
+    description: 'Формат: Bearer <token>'
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"

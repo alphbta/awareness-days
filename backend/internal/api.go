@@ -25,6 +25,7 @@ import (
 // @in header
 // @name Authorization
 // @description Формат: Bearer <token>
+// @security BearerAuth
 func (a *API) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(cors, recoverer)
