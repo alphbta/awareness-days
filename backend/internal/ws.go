@@ -19,16 +19,23 @@ const (
 	wsReadLimit    = 8 << 10
 	wsWriteTimeout = 5 * time.Second
 	wsPingInterval = 30 * time.Second
+
+	wsCloseInactive websocket.StatusCode = 4001
 )
 
 // @Summary Комната встречи: чаты по WebSocket
 // @Description Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).
 // @Description Браузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: `?token=<jwt>`.
 // @Description
-// @Description Клиент → сервер: `{"channel":"chat"|"questions","text":"..."}`.
+// @Description Клиент → сервер:
+// @Description - сообщение в чат: `{"channel":"chat"|"questions","text":"..."}` (можно с `"type":"message"`);
+// @Description - проверка активности, только ведущий встречи: `{"type":"presence_check","timeoutSec":30}` (timeoutSec 5–300, по умолчанию 30);
+// @Description - подтверждение «я на месте»: `{"type":"presence_confirm","checkId":"..."}`.
 // @Description Сервер → клиент: `{"type":"history","channel":"chat","messages":[...]}` (при входе, по одному на чат),
-// @Description `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`
+// @Description `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`,
+// @Description `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}` (всем в комнате: участникам показать кнопку)
 // @Description и `{"type":"error","error":"..."}`.
+// @Description Не подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной "inactive". Ведущий не проверяется.
 // @Tags meetings
 // @Security BearerAuth
 // @Param token path string true "Токен из ссылки на встречу"
@@ -39,10 +46,10 @@ const (
 func (a *API) meetingWS(w http.ResponseWriter, r *http.Request) {
 	claims := currentUser(r)
 
-	var meetingID string
+	var meetingID, hostID string
 	err := a.db.QueryRow(r.Context(),
-		`SELECT id::text FROM meetings WHERE link_token=$1`, chi.URLParam(r, "token"),
-	).Scan(&meetingID)
+		`SELECT id::text, host_id::text FROM meetings WHERE link_token=$1`, chi.URLParam(r, "token"),
+	).Scan(&meetingID, &hostID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "meeting not found")
 		return
@@ -81,6 +88,7 @@ func (a *API) meetingWS(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	client := room.NewClient(author)
+	client.Host = author.ID == hostID
 	rm.Join(client)
 	defer rm.Leave(client)
 	defer client.Close()
@@ -100,10 +108,10 @@ func wsReadPump(ctx context.Context, conn *websocket.Conn, rm *room.Room, c *roo
 			c.SendEvent(room.Event{Type: room.EventError, Error: "invalid json"})
 			continue
 		}
-		if err := rm.Post(ctx, c, in); err != nil {
+		if err := rm.Handle(ctx, c, in); err != nil {
 			msg := err.Error()
 			if !isUserError(err) {
-				msg = "could not send message"
+				msg = "could not handle message"
 			}
 			c.SendEvent(room.Event{Type: room.EventError, Channel: in.Channel, Error: msg})
 		}
@@ -132,7 +140,11 @@ func wsWritePump(ctx context.Context, conn *websocket.Conn, c *room.Client) {
 				return
 			}
 		case <-c.Done():
-			conn.Close(websocket.StatusPolicyViolation, "connection is too slow")
+			if reason := c.KickReason(); reason != "" {
+				conn.Close(wsCloseInactive, reason)
+			} else {
+				conn.Close(websocket.StatusPolicyViolation, "connection is too slow")
+			}
 			return
 		case <-ctx.Done():
 			return
@@ -142,7 +154,9 @@ func wsWritePump(ctx context.Context, conn *websocket.Conn, c *room.Client) {
 
 func isUserError(err error) bool {
 	return errors.Is(err, room.ErrUnknownChannel) || errors.Is(err, room.ErrEmptyText) ||
-		errors.Is(err, room.ErrTextTooLong) || errors.Is(err, room.ErrRateLimited)
+		errors.Is(err, room.ErrTextTooLong) || errors.Is(err, room.ErrRateLimited) ||
+		errors.Is(err, room.ErrUnknownType) || errors.Is(err, room.ErrNotHost) ||
+		errors.Is(err, room.ErrCheckInProgress) || errors.Is(err, room.ErrBadTimeout)
 }
 
 func (a *API) wsOriginPatterns() []string {

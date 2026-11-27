@@ -15,6 +15,43 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/admin/users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Сначала пользователи без роли, затем остальные от новых к старым.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Список всех пользователей (для администратора)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/schemas.AdminUserResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "forbidden"
+                    },
+                    "500": {
+                        "description": "could not load users"
+                    }
+                }
+            }
+        },
         "/api/auth/login": {
             "post": {
                 "tags": [
@@ -47,10 +84,11 @@ const docTemplate = `{
         },
         "/api/auth/register": {
             "post": {
+                "description": "Пользователь создаётся без роли (role = \"\"), роль назначает администратор.",
                 "tags": [
                     "auth"
                 ],
-                "summary": "Регистрация ведущего",
+                "summary": "Регистрация",
                 "parameters": [
                     {
                         "description": "Логин, пароль и имя",
@@ -168,7 +206,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.\n\nКлиент → сервер: ` + "`" + `{\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}` + "`" + `.\nСервер → клиент: ` + "`" + `{\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]}` + "`" + ` (при входе, по одному на чат),\n` + "`" + `{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}` + "`" + `\nи ` + "`" + `{\"type\":\"error\",\"error\":\"...\"}` + "`" + `.",
+                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.\n\nКлиент → сервер:\n- сообщение в чат: ` + "`" + `{\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}` + "`" + ` (можно с ` + "`" + `\"type\":\"message\"` + "`" + `);\n- проверка активности, только ведущий встречи: ` + "`" + `{\"type\":\"presence_check\",\"timeoutSec\":30}` + "`" + ` (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: ` + "`" + `{\"type\":\"presence_confirm\",\"checkId\":\"...\"}` + "`" + `.\nСервер → клиент: ` + "`" + `{\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]}` + "`" + ` (при входе, по одному на чат),\n` + "`" + `{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}` + "`" + `,\n` + "`" + `{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"}` + "`" + ` (всем в комнате: участникам показать кнопку)\nи ` + "`" + `{\"type\":\"error\",\"error\":\"...\"}` + "`" + `.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
                 "tags": [
                     "meetings"
                 ],
@@ -225,6 +263,67 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "could not load meetings"
+                    }
+                }
+            }
+        },
+        "/api/users/{id}/role": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Эндпоинт для страницы админа, если она появится. Обновлять роль можно в БД.\nРоль member или organizer. Роль администратора через API не выдаётся и не меняется.\nНовая роль действует сразу: сервер читает роль из БД при каждом запросе.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Назначить роль пользователю (для администратора)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID пользователя",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Новая роль",
+                        "name": "role",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schemas.SetRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/schemas.AdminUserResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid json / invalid user id / role must be member or organizer"
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "forbidden"
+                    },
+                    "404": {
+                        "description": "user not found"
+                    },
+                    "500": {
+                        "description": "could not update role"
                     }
                 }
             }
@@ -287,6 +386,27 @@ const docTemplate = `{
                 }
             }
         },
+        "schemas.AdminUserResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "displayName": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "role": {
+                    "description": "пустая строка — роль ещё не назначена",
+                    "type": "string"
+                }
+            }
+        },
         "schemas.CreateMeetingRequest": {
             "type": "object",
             "properties": {
@@ -333,6 +453,16 @@ const docTemplate = `{
                 }
             }
         },
+        "schemas.SetRoleRequest": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "description": "member | organizer",
+                    "type": "string",
+                    "example": "organizer"
+                }
+            }
+        },
         "schemas.UserResponse": {
             "type": "object",
             "properties": {
@@ -344,25 +474,17 @@ const docTemplate = `{
                 }
             }
         }
-    },
-    "securityDefinitions": {
-        "BearerAuth": {
-            "description": "Формат: Bearer \u003ctoken\u003e",
-            "type": "apiKey",
-            "name": "Authorization",
-            "in": "header"
-        }
     }
 }`
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0",
-	Host:             "localhost:8080",
-	BasePath:         "/",
-	Schemes:          []string{"http"},
-	Title:            "Awareness Days",
-	Description:      "API для управления мероприятием \"Дни информирования\"",
+	Version:          "",
+	Host:             "",
+	BasePath:         "",
+	Schemes:          []string{},
+	Title:            "",
+	Description:      "",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

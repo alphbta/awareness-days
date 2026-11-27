@@ -43,7 +43,8 @@ func (a *API) parseToken(raw string) (*Claims, error) {
 	return c, nil
 }
 
-// @Summary Регистрация ведущего
+// @Summary Регистрация
+// @Description Пользователь создаётся без роли (role = ""), роль назначает администратор.
 // @Tags auth
 // @Param user-data body schemas.RegisterRequest true "Логин, пароль и имя"
 // @Success 201
@@ -73,7 +74,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	var u User
 	err = a.db.QueryRow(r.Context(),
 		`INSERT INTO users(email,display_name,password_hash,role)
-		 VALUES($1,$2,$3,'member')
+		 VALUES($1,$2,$3,'')
 		 RETURNING id::text,email,display_name,role`,
 		in.Email, in.DisplayName, string(hash),
 	).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role)
@@ -85,7 +86,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"user": u, "token": token})
 }
 
-// @Summary Вход ведущего
+// @Summary Вход
 // @Tags auth
 // @Param user-data body schemas.LoginRequest true "Логин и пароль"
 // @Success 200

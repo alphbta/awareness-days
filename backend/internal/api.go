@@ -41,10 +41,20 @@ func (a *API) Router() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware)
 			r.Get("/me", a.me)
-			r.Get("/meetings", a.listMeetings)
-			r.Get("/users", a.listUsers)
-			r.Post("/meetings", a.createMeeting)
-			r.Get("/meetings/{token}/ws", a.meetingWS)
+
+			r.Group(func(r chi.Router) {
+				r.Use(requireRole("member", "organizer", "admin"))
+				r.Get("/meetings", a.listMeetings)
+				r.Get("/users", a.listUsers)
+				r.Post("/meetings", a.createMeeting)
+				r.Get("/meetings/{token}/ws", a.meetingWS)
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(requireRole("admin"))
+				r.Get("/admin/users", a.adminListUsers)
+				r.Patch("/users/{id}/role", a.setUserRole)
+			})
 		})
 	})
 
@@ -60,7 +70,7 @@ func cors(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -100,6 +110,25 @@ func (a *API) authMiddleware(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), userKey, claims)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func requireRole(roles ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c := currentUser(r)
+			for _, role := range roles {
+				if c.Role == role {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			if c.Role == "" {
+				writeError(w, 403, "role is not assigned yet")
+				return
+			}
+			writeError(w, 403, "forbidden")
+		})
+	}
 }
 
 func currentUser(r *http.Request) *Claims {

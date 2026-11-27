@@ -1,4 +1,3 @@
-basePath: /
 definitions:
   internal.Meeting:
     properties:
@@ -22,6 +21,20 @@ definitions:
       displayName:
         type: string
       id:
+        type: string
+    type: object
+  schemas.AdminUserResponse:
+    properties:
+      createdAt:
+        type: string
+      displayName:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      role:
+        description: пустая строка — роль ещё не назначена
         type: string
     type: object
   schemas.CreateMeetingRequest:
@@ -55,6 +68,13 @@ definitions:
       password:
         type: string
     type: object
+  schemas.SetRoleRequest:
+    properties:
+      role:
+        description: member | organizer
+        example: organizer
+        type: string
+    type: object
   schemas.UserResponse:
     properties:
       displayName:
@@ -62,13 +82,32 @@ definitions:
       id:
         type: string
     type: object
-host: localhost:8080
 info:
   contact: {}
-  description: API для управления мероприятием "Дни информирования"
-  title: Awareness Days
-  version: "1.0"
 paths:
+  /api/admin/users:
+    get:
+      description: Сначала пользователи без роли, затем остальные от новых к старым.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/schemas.AdminUserResponse'
+            type: array
+        "401":
+          description: unauthorized
+        "403":
+          description: forbidden
+        "500":
+          description: could not load users
+      security:
+      - BearerAuth: []
+      summary: Список всех пользователей (для администратора)
+      tags:
+      - admin
   /api/auth/login:
     post:
       parameters:
@@ -90,6 +129,7 @@ paths:
       - auth
   /api/auth/register:
     post:
+      description: Пользователь создаётся без роли (role = ""), роль назначает администратор.
       parameters:
       - description: Логин, пароль и имя
         in: body
@@ -106,7 +146,7 @@ paths:
           description: email already registered
         "500":
           description: could not hash password
-      summary: Регистрация ведущего
+      summary: Регистрация
       tags:
       - auth
   /api/meetings:
@@ -169,10 +209,15 @@ paths:
         Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).
         Браузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: `?token=<jwt>`.
 
-        Клиент → сервер: `{"channel":"chat"|"questions","text":"..."}`.
+        Клиент → сервер:
+        - сообщение в чат: `{"channel":"chat"|"questions","text":"..."}` (можно с `"type":"message"`);
+        - проверка активности, только ведущий встречи: `{"type":"presence_check","timeoutSec":30}` (timeoutSec 5–300, по умолчанию 30);
+        - подтверждение «я на месте»: `{"type":"presence_confirm","checkId":"..."}`.
         Сервер → клиент: `{"type":"history","channel":"chat","messages":[...]}` (при входе, по одному на чат),
-        `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`
+        `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`,
+        `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}` (всем в комнате: участникам показать кнопку)
         и `{"type":"error","error":"..."}`.
+        Не подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной "inactive". Ведущий не проверяется.
       parameters:
       - description: Токен из ссылки на встречу
         in: path
@@ -212,6 +257,48 @@ paths:
       summary: Список ведущих
       tags:
       - users
+  /api/users/{id}/role:
+    patch:
+      consumes:
+      - application/json
+      description: |-
+        Эндпоинт для страницы админа, если она появится. Обновлять роль можно в БД.
+        Роль member или organizer. Роль администратора через API не выдаётся и не меняется.
+        Новая роль действует сразу: сервер читает роль из БД при каждом запросе.
+      parameters:
+      - description: ID пользователя
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Новая роль
+        in: body
+        name: role
+        required: true
+        schema:
+          $ref: '#/definitions/schemas.SetRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/schemas.AdminUserResponse'
+        "400":
+          description: invalid json / invalid user id / role must be member or organizer
+        "401":
+          description: unauthorized
+        "403":
+          description: forbidden
+        "404":
+          description: user not found
+        "500":
+          description: could not update role
+      security:
+      - BearerAuth: []
+      summary: Назначить роль пользователю (для администратора)
+      tags:
+      - admin
   /health:
     get:
       responses:
@@ -224,12 +311,4 @@ paths:
       summary: Проверка здоровья сервиса
       tags:
       - health
-schemes:
-- http
-securityDefinitions:
-  BearerAuth:
-    description: 'Формат: Bearer <token>'
-    in: header
-    name: Authorization
-    type: apiKey
 swagger: "2.0"

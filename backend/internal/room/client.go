@@ -10,10 +10,12 @@ const sendBuffer = 64
 
 type Client struct {
 	Author Author
+	Host   bool
 	Send   chan []byte
 
-	done chan struct{}
-	once sync.Once
+	done   chan struct{}
+	once   sync.Once
+	reason string
 
 	mu     sync.Mutex
 	tokens float64
@@ -38,6 +40,15 @@ func NewClient(a Author) *Client {
 func (c *Client) Done() <-chan struct{} { return c.done }
 
 func (c *Client) Close() { c.once.Do(func() { close(c.done) }) }
+
+func (c *Client) Kick(reason string) {
+	c.once.Do(func() {
+		c.reason = reason
+		close(c.done)
+	})
+}
+
+func (c *Client) KickReason() string { return c.reason }
 
 func (c *Client) TrySend(b []byte) bool {
 	select {

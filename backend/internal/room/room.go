@@ -10,6 +10,7 @@ type Room struct {
 	MeetingID string
 	Chat      *Hub
 	Questions *Hub
+	Presence  *Presence
 	Video     VideoProvider
 
 	store Store
@@ -29,6 +30,7 @@ func (r *Room) Hub(ch Channel) *Hub {
 func (r *Room) VideoRoomName() string { return "meeting-" + r.MeetingID }
 
 func (r *Room) Join(c *Client) {
+	r.Presence.Register(c)
 	r.Chat.Register(c)
 	r.Questions.Register(c)
 }
@@ -36,6 +38,32 @@ func (r *Room) Join(c *Client) {
 func (r *Room) Leave(c *Client) {
 	r.Chat.Unregister(c)
 	r.Questions.Unregister(c)
+	r.Presence.Unregister(c)
+}
+
+func (r *Room) Handle(ctx context.Context, c *Client, in Incoming) error {
+	switch in.Type {
+	case "", IncomingMessage:
+		return r.Post(ctx, c, in)
+	case IncomingPresenceCheck:
+		return r.StartPresenceCheck(c, in.TimeoutSec)
+	case IncomingPresenceConfirm:
+		r.Presence.Confirm(c, in.CheckID)
+		return nil
+	default:
+		return ErrUnknownType
+	}
+}
+
+func (r *Room) StartPresenceCheck(c *Client, timeoutSec int) error {
+	d := DefaultPresenceTimeout
+	if timeoutSec != 0 {
+		d = time.Duration(timeoutSec) * time.Second
+		if d < MinPresenceTimeout || d > MaxPresenceTimeout {
+			return ErrBadTimeout
+		}
+	}
+	return r.Presence.Start(c, d)
 }
 
 func (r *Room) Post(ctx context.Context, c *Client, in Incoming) error {
@@ -60,6 +88,7 @@ func (r *Room) Post(ctx context.Context, c *Client, in Incoming) error {
 }
 
 func (r *Room) stop() {
+	r.Presence.Stop()
 	r.Chat.Stop()
 	r.Questions.Stop()
 }
@@ -98,12 +127,14 @@ func (m *Manager) Acquire(ctx context.Context, meetingID string) (*Room, error) 
 		MeetingID: meetingID,
 		Chat:      NewHub(ChannelChat, seeds[ChannelChat], m.limit),
 		Questions: NewHub(ChannelQuestions, seeds[ChannelQuestions], m.limit),
+		Presence:  NewPresence(),
 		Video:     m.video,
 		store:     m.store,
 		refs:      1,
 	}
 	go r.Chat.Run()
 	go r.Questions.Run()
+	go r.Presence.Run()
 	m.rooms[meetingID] = r
 	return r, nil
 }

@@ -25,6 +25,7 @@ var (
 	ErrEmptyText      = errors.New("text is empty")
 	ErrTextTooLong    = errors.New("text is too long (max 2000 chars)")
 	ErrRateLimited    = errors.New("too many messages, slow down")
+	ErrUnknownType    = errors.New("unknown message type")
 )
 
 type Author struct {
@@ -41,9 +42,18 @@ type Message struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+const (
+	IncomingMessage         = "message"
+	IncomingPresenceCheck   = "presence_check"
+	IncomingPresenceConfirm = "presence_confirm"
+)
+
 type Incoming struct {
-	Channel Channel `json:"channel"`
-	Text    string  `json:"text"`
+	Type       string  `json:"type,omitempty"`
+	Channel    Channel `json:"channel"`
+	Text       string  `json:"text"`
+	CheckID    string  `json:"checkId,omitempty"`
+	TimeoutSec int     `json:"timeoutSec,omitempty"`
 }
 
 func (in *Incoming) Validate() error {
@@ -64,6 +74,8 @@ const (
 	EventHistory = "history"
 	EventMessage = "message"
 	EventError   = "error"
+
+	EventPresenceCheck = "presence_check"
 )
 
 type Event struct {
@@ -72,4 +84,8 @@ type Event struct {
 	Message  *Message  `json:"message,omitempty"`
 	Messages []Message `json:"messages,omitempty"`
 	Error    string    `json:"error,omitempty"`
+
+	CheckID    string     `json:"checkId,omitempty"`
+	TimeoutSec int        `json:"timeoutSec,omitempty"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 }
