@@ -14,7 +14,7 @@ const docTemplate = `{
     },
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
-    "paths": {
+        "paths": {
         "/api/admin/users": {
             "get": {
                 "security": [
@@ -199,6 +199,101 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/meetings/{token}/materials": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Возвращает название и описание встречи, ссылку на видеозапись, расшифровку и протокол.\nstatus: none — записи ещё нет, pending — запись есть, ждёт расшифровки (или расшифровка не настроена),\nprocessing — идёт расшифровка, done — всё готово, failed — расшифровка не удалась.\nРасшифровка и протокол — пустые строки, пока status не done. Протокол в формате Markdown.\nСсылка recordingUrl защищена: для тега <video> передавайте JWT в query, ?token=<jwt>.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Материалы встречи: запись, расшифровка и протокол",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/schemas.MeetingMaterialsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "role is not assigned yet"
+                    },
+                    "404": {
+                        "description": "meeting not found"
+                    },
+                    "500": {
+                        "description": "could not load materials"
+                    }
+                }
+            }
+        },
+        "/api/meetings/{token}/recording": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT можно передать в query: ?token=<jwt>.",
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Видеозапись встречи",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "Partial Content",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "role is not assigned yet"
+                    },
+                    "404": {
+                        "description": "recording not found"
+                    },
+                    "500": {
+                        "description": "could not load recording"
+                    }
+                }
+            }
+        },
         "/api/meetings/{token}/ws": {
             "get": {
                 "security": [
@@ -206,7 +301,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.\n\nКлиент → сервер:\n- сообщение в чат: ` + "`" + `{\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}` + "`" + ` (можно с ` + "`" + `\"type\":\"message\"` + "`" + `);\n- проверка активности, только ведущий встречи: ` + "`" + `{\"type\":\"presence_check\",\"timeoutSec\":30}` + "`" + ` (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: ` + "`" + `{\"type\":\"presence_confirm\",\"checkId\":\"...\"}` + "`" + `.\nСервер → клиент: ` + "`" + `{\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]}` + "`" + ` (при входе, по одному на чат),\n` + "`" + `{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}` + "`" + `,\n` + "`" + `{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"}` + "`" + ` (всем в комнате: участникам показать кнопку)\nи ` + "`" + `{\"type\":\"error\",\"error\":\"...\"}` + "`" + `.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
+                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ?token=<jwt>.\n\nКлиент → сервер:\n- сообщение в чат: {\"channel\":\"chat\"|\"questions\",\"text\":\"...\"} (можно с \"type\":\"message\");\n- проверка активности, только ведущий встречи: {\"type\":\"presence_check\",\"timeoutSec\":30} (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: {\"type\":\"presence_confirm\",\"checkId\":\"...\"}.\nСервер → клиент: {\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]} (при входе, по одному на чат),\n{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}},\n{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"} (всем в комнате: участникам показать кнопку)\nи {\"type\":\"error\",\"error\":\"...\"}.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
                 "tags": [
                     "meetings"
                 ],
@@ -435,6 +530,39 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "schemas.MeetingMaterialsResponse": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "description": "Markdown; пусто, пока status != done",
+                    "type": "string"
+                },
+                "recordingUrl": {
+                    "description": "пусто, пока записи нет",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "pending",
+                        "processing",
+                        "done",
+                        "failed"
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                },
+                "transcript": {
+                    "description": "пусто, пока status != done",
                     "type": "string"
                 }
             }

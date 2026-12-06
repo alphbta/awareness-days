@@ -12,6 +12,7 @@ services:
       - ./backend/migrations/002_meetings.sql:/docker-entrypoint-initdb.d/002_meetings.sql:ro
       - ./backend/migrations/003_chat_messages.sql:/docker-entrypoint-initdb.d/003_chat_messages.sql:ro
       - ./backend/migrations/004_roles.sql:/docker-entrypoint-initdb.d/004_roles.sql:ro
+      - ./backend/migrations/005_meeting_materials.sql:/docker-entrypoint-initdb.d/005_meeting_materials.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d awareness_days"]
       interval: 5s
@@ -55,9 +56,21 @@ services:
     networks:
       - livekit-net
 
+  # Запуск: docker compose --profile transcription up -d whisper
+  # В backend/.env: TRANSCRIBE_URL=http://localhost:8000
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    profiles: ["transcription"]
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - whisper_models:/home/ubuntu/.cache/huggingface/hub
+
 networks:
   livekit-net:
     driver: bridge
 
 volumes:
+  whisper_models:
   postgres_data:

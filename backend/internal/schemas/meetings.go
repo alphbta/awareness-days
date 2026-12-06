@@ -8,3 +8,12 @@ type CreateMeetingRequest struct {
 	StartsAt    time.Time `json:"startsAt" example:"2026-12-01T10:00:00+05:00"`
 	HostID      string    `json:"hostId" example:"3f1c0c3e-6a3b-4c53-9d63-3a0f8d3c3a11"`
 }
+
+type MeetingMaterialsResponse struct {
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	RecordingURL string `json:"recordingUrl"`
+	Transcript   string `json:"transcript"`
+	Protocol     string `json:"protocol"`
+	Status       string `json:"status" enums:"none,pending,processing,done,failed"`
+}

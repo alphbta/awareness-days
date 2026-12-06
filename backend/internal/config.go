@@ -12,9 +12,10 @@ import (
 const chatHistoryLimit = 100
 
 type Config struct {
-	JWTSecret string
-	PublicURL string
-	Video     room.VideoProvider
+	JWTSecret     string
+	PublicURL     string
+	Video         room.VideoProvider
+	RecordingsDir string
 }
 
 type API struct {
