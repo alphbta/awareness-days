@@ -22,6 +22,11 @@ services:
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
     networks:
       - livekit-net
 
@@ -32,11 +37,12 @@ services:
     ports:
       - "7880:7880"
       - "7881:7881"
-      - "50000-50200:50000-50200/udp"
+      - "50000-50010:50000-50010/udp"
     volumes:
       - ./backend/livekit.yaml:/etc/livekit.yaml:ro
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
     networks:
       - livekit-net
 
@@ -51,8 +57,10 @@ services:
       - ./backend/egress.yaml:/etc/egress.yaml:ro
       - ./backend/recordings:/out               # локальная папка для записей
     depends_on:
-      - livekit
-      - redis
+      livekit:
+        condition: service_started
+      redis:
+        condition: service_healthy
     networks:
       - livekit-net
 

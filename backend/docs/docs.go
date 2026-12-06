@@ -14,7 +14,7 @@ const docTemplate = `{
     },
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
-            "paths": {
+    "paths": {
         "/api/admin/users": {
             "get": {
                 "security": [
@@ -57,7 +57,7 @@ const docTemplate = `{
                 "tags": [
                     "auth"
                 ],
-                "summary": "Вход ведущего",
+                "summary": "Вход",
                 "parameters": [
                     {
                         "description": "Логин и пароль",
@@ -206,7 +206,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Возвращает название и описание встречи, ссылку на видеозапись, расшифровку и протокол.\nstatus: none — записи ещё нет, pending — запись есть, ждёт расшифровки (или расшифровка не настроена),\nprocessing — идёт расшифровка, done — всё готово, failed — расшифровка не удалась.\nРасшифровка и протокол — пустые строки, пока status не done. Протокол в формате Markdown.\nСсылка recordingUrl защищена: для тега <video> передавайте JWT в query, ?token=<jwt>.",
+                "description": "Возвращает название и описание встречи, ссылку на видеозапись, расшифровку и протокол.\n` + "`" + `status` + "`" + `: none: записи ещё нет, pending: запись есть, ждёт расшифровки (или расшифровка не настроена),\nprocessing: идёт расшифровка, done: всё готово, failed: расшифровка не удалась.\nРасшифровка и протокол с пустыми строками, пока status не done. Протокол в формате Markdown.\nСсылка ` + "`" + `recordingUrl` + "`" + ` защищена: для тега \u003cvideo\u003e передавайте JWT в query, ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -252,7 +252,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT можно передать в query: ?token=<jwt>.",
+                "description": "Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT можно передать в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
                 "tags": [
                     "meetings"
                 ],
@@ -301,7 +301,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Сейчас право есть только у ведущего встречи. canShare — относится к текущему пользователю,\nallowed — все, кому разрешено (чтобы фронт показал кнопку демонстрации только им).",
+                "description": "Сейчас право есть только у ведущего встречи. ` + "`" + `canShare` + "`" + ` - относится к текущему пользователю,\n` + "`" + `allowed` + "`" + ` все, кому разрешено (чтобы фронт показал кнопку демонстрации только им).",
                 "produces": [
                     "application/json"
                 ],
@@ -347,7 +347,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Камеру и микрофон может публиковать любой участник, экран (screen_share) — только тот,\nкому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации экрана.",
+                "description": "Камеру и микрофон может публиковать любой участник, экран (` + "`" + `screen_share` + "`" + `) - только тот,\nкому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации экрана.",
                 "produces": [
                     "application/json"
                 ],
@@ -396,7 +396,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ?token=<jwt>.\n\nКлиент → сервер:\n- сообщение в чат: {\"channel\":\"chat\"|\"questions\",\"text\":\"...\"} (можно с \"type\":\"message\");\n- проверка активности, только ведущий встречи: {\"type\":\"presence_check\",\"timeoutSec\":30} (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: {\"type\":\"presence_confirm\",\"checkId\":\"...\"}.\nСервер → клиент: {\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]} (при входе, по одному на чат),\n{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}},\n{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"} (всем в комнате: участникам показать кнопку),\n{\"type\":\"participants\",\"participants\":[{id,displayName,role,isHost,canShareScreen}]} (список подключённых:\nприходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий первым, по одной записи на аккаунт)\nи {\"type\":\"error\",\"error\":\"...\"}.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
+                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.\n\nКлиент → сервер:\n- сообщение в чат: ` + "`" + `{\"channel\":\"chat\"|\"questions\",\"text\":\"...\"}` + "`" + ` (можно с ` + "`" + `\"type\":\"message\"` + "`" + `);\n- проверка активности, только ведущий встречи: ` + "`" + `{\"type\":\"presence_check\",\"timeoutSec\":30}` + "`" + ` (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: ` + "`" + `{\"type\":\"presence_confirm\",\"checkId\":\"...\"}` + "`" + `.\nСервер → клиент: ` + "`" + `{\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]}` + "`" + ` (при входе, по одному на чат),\n` + "`" + `{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}}` + "`" + `,\n` + "`" + `{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"}` + "`" + ` (всем в комнате: участникам показать кнопку),\n` + "`" + `{\"type\":\"participants\",\"participants\":[{id,displayName,role,isHost,canShareScreen}]}` + "`" + ` (список подключённых:\nприходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий первым, по одной записи на аккаунт)\nи ` + "`" + `{\"type\":\"error\",\"error\":\"...\"}` + "`" + `.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
                 "tags": [
                     "meetings"
                 ],
@@ -592,7 +592,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "role": {
-                    "description": "пустая строка — роль ещё не назначена",
                     "type": "string"
                 }
             }
@@ -636,11 +635,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "protocol": {
-                    "description": "Markdown; пусто, пока status != done",
                     "type": "string"
                 },
                 "recordingUrl": {
-                    "description": "пусто, пока записи нет",
                     "type": "string"
                 },
                 "status": {
@@ -657,7 +654,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "transcript": {
-                    "description": "пусто, пока status != done",
                     "type": "string"
                 }
             }
@@ -680,14 +676,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "allowed": {
-                    "description": "все, кому разрешена демонстрация",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/schemas.ScreenShareUser"
                     }
                 },
                 "canShare": {
-                    "description": "может ли показывать экран текущий пользователь",
                     "type": "boolean"
                 }
             }
@@ -707,7 +701,6 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "role": {
-                    "description": "member | organizer",
                     "type": "string",
                     "example": "organizer"
                 }
@@ -741,17 +734,25 @@ const docTemplate = `{
                 }
             }
         }
+    },
+    "securityDefinitions": {
+        "BearerAuth": {
+            "description": "Формат: Bearer \u003ctoken\u003e",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        }
     }
 }`
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "",
-	Host:             "",
-	BasePath:         "",
-	Schemes:          []string{},
-	Title:            "",
-	Description:      "",
+	Version:          "1.0",
+	Host:             "localhost:8080",
+	BasePath:         "/",
+	Schemes:          []string{"http"},
+	Title:            "Awareness Days",
+	Description:      "API для управления мероприятием \"Дни информирования\"",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

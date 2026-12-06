@@ -52,6 +52,9 @@ func (a *API) Router() http.Handler {
 				r.Get("/meetings/{token}/screen-share", a.meetingScreenShare)
 				r.Get("/meetings/{token}/video-token", a.meetingVideoToken)
 				r.Get("/meetings/{token}/recording", a.meetingRecording)
+
+				r.Post("/meetings/{token}/record", a.meetingRecordStart)
+				r.Delete("/meetings/{token}/record", a.meetingRecordStop)
 			})
 
 			r.Group(func(r chi.Router) {

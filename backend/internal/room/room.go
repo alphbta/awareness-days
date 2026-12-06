@@ -2,8 +2,12 @@ package room
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
+
+	"github.com/livekit/protocol/livekit"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 
 type Room struct {
@@ -15,6 +19,10 @@ type Room struct {
 
 	store Store
 	refs  int
+
+	mu       sync.Mutex
+	egress   *lksdk.EgressClient
+	egressID string
 }
 
 func (r *Room) Hub(ch Channel) *Hub {
@@ -30,7 +38,9 @@ func (r *Room) Hub(ch Channel) *Hub {
 func (r *Room) VideoRoomName() string { return "meeting-" + r.MeetingID }
 
 func (r *Room) Join(c *Client) {
-	r.Presence.Register(c)
+	if r.Presence != nil {
+		r.Presence.Stop()
+	}
 	r.Chat.Register(c)
 	r.Questions.Register(c)
 }
@@ -38,7 +48,9 @@ func (r *Room) Join(c *Client) {
 func (r *Room) Leave(c *Client) {
 	r.Chat.Unregister(c)
 	r.Questions.Unregister(c)
-	r.Presence.Unregister(c)
+	if r.Presence != nil {
+		r.Presence.Stop()
+	}
 }
 
 func (r *Room) Handle(ctx context.Context, c *Client, in Incoming) error {
@@ -88,72 +100,53 @@ func (r *Room) Post(ctx context.Context, c *Client, in Incoming) error {
 }
 
 func (r *Room) stop() {
-	r.Presence.Stop()
+	if r.Presence != nil {
+		r.Presence.Stop()
+	}
 	r.Chat.Stop()
 	r.Questions.Stop()
 }
 
-type Manager struct {
-	store Store
-	video VideoProvider
-	limit int
-
-	mu    sync.Mutex
-	rooms map[string]*Room
+func (r *Room) StartRecording(ctx context.Context, roomName string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.egressID != "" {
+		return r.egressID, fmt.Errorf("recording already started")
+	}
+	req := &livekit.RoomCompositeEgressRequest{
+		RoomName: roomName,
+		Layout:   "grid",
+		Output: &livekit.RoomCompositeEgressRequest_File{
+			File: &livekit.EncodedFileOutput{
+				FileType:        livekit.EncodedFileType_MP4,
+				Filepath:        fmt.Sprintf("/out/%s-%d.mp4", r.MeetingID, time.Now().Unix()),
+				DisableManifest: true,
+			},
+		},
+	}
+	info, err := r.egress.StartRoomCompositeEgress(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	r.egressID = info.EgressId
+	return r.egressID, nil
 }
 
-func NewManager(store Store, video VideoProvider, historyLimit int) *Manager {
-	return &Manager{store: store, video: video, limit: historyLimit, rooms: make(map[string]*Room)}
-}
+func (r *Room) StopRecording(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-func (m *Manager) Acquire(ctx context.Context, meetingID string) (*Room, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if r, ok := m.rooms[meetingID]; ok {
-		r.refs++
-		return r, nil
+	if r.egressID == "" {
+		return nil
 	}
 
-	seeds := make(map[Channel][]Message, len(Channels))
-	for _, ch := range Channels {
-		msgs, err := m.store.Recent(ctx, meetingID, ch, m.limit)
-		if err != nil {
-			return nil, err
-		}
-		seeds[ch] = msgs
+	_, err := r.egress.StopEgress(ctx, &livekit.StopEgressRequest{
+		EgressId: r.egressID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to stop recording: %w", err)
 	}
-	r := &Room{
-		MeetingID: meetingID,
-		Chat:      NewHub(ChannelChat, seeds[ChannelChat], m.limit),
-		Questions: NewHub(ChannelQuestions, seeds[ChannelQuestions], m.limit),
-		Presence:  NewPresence(),
-		Video:     m.video,
-		store:     m.store,
-		refs:      1,
-	}
-	go r.Chat.Run()
-	go r.Questions.Run()
-	go r.Presence.Run()
-	m.rooms[meetingID] = r
-	return r, nil
-}
 
-func (m *Manager) Release(r *Room) {
-	m.mu.Lock()
-	r.refs--
-	last := r.refs == 0
-	if last {
-		delete(m.rooms, r.MeetingID)
-	}
-	m.mu.Unlock()
-	if last {
-		r.stop()
-	}
-}
-
-func (m *Manager) Active() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.rooms)
+	r.egressID = ""
+	return nil
 }

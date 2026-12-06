@@ -1,3 +1,4 @@
+basePath: /
 definitions:
   internal.Meeting:
     properties:
@@ -34,7 +35,6 @@ definitions:
       id:
         type: string
       role:
-        description: пустая строка — роль ещё не назначена
         type: string
     type: object
   schemas.CreateMeetingRequest:
@@ -46,7 +46,7 @@ definitions:
         example: 3f1c0c3e-6a3b-4c53-9d63-3a0f8d3c3a11
         type: string
       startsAt:
-        example: '2026-12-01T10:00:00+05:00'
+        example: "2026-12-01T10:00:00+05:00"
         type: string
       title:
         example: 'День информирования: кибербезопасность'
@@ -64,10 +64,8 @@ definitions:
       description:
         type: string
       protocol:
-        description: Markdown; пусто, пока status != done
         type: string
       recordingUrl:
-        description: пусто, пока записи нет
         type: string
       status:
         enum:
@@ -80,7 +78,6 @@ definitions:
       title:
         type: string
       transcript:
-        description: пусто, пока status != done
         type: string
     type: object
   schemas.RegisterRequest:
@@ -95,12 +92,10 @@ definitions:
   schemas.ScreenShareResponse:
     properties:
       allowed:
-        description: все, кому разрешена демонстрация
         items:
           $ref: '#/definitions/schemas.ScreenShareUser'
         type: array
       canShare:
-        description: может ли показывать экран текущий пользователь
         type: boolean
     type: object
   schemas.ScreenShareUser:
@@ -113,7 +108,6 @@ definitions:
   schemas.SetRoleRequest:
     properties:
       role:
-        description: member | organizer
         example: organizer
         type: string
     type: object
@@ -135,8 +129,12 @@ definitions:
       token:
         type: string
     type: object
+host: localhost:8080
 info:
   contact: {}
+  description: API для управления мероприятием "Дни информирования"
+  title: Awareness Days
+  version: "1.0"
 paths:
   /api/admin/users:
     get:
@@ -144,17 +142,17 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             items:
               $ref: '#/definitions/schemas.AdminUserResponse'
             type: array
-        '401':
+        "401":
           description: unauthorized
-        '403':
+        "403":
           description: forbidden
-        '500':
+        "500":
           description: could not load users
       security:
       - BearerAuth: []
@@ -171,13 +169,13 @@ paths:
         schema:
           $ref: '#/definitions/schemas.LoginRequest'
       responses:
-        '200':
+        "200":
           description: OK
-        '400':
+        "400":
           description: invalid json
-        '401':
+        "401":
           description: invalid email or password
-      summary: Вход ведущего
+      summary: Вход
       tags:
       - auth
   /api/auth/register:
@@ -191,13 +189,13 @@ paths:
         schema:
           $ref: '#/definitions/schemas.RegisterRequest'
       responses:
-        '201':
+        "201":
           description: Created
-        '400':
+        "400":
           description: email, displayName and password (10+ chars) are required
-        '409':
+        "409":
           description: email already registered
-        '500':
+        "500":
           description: could not hash password
       summary: Регистрация
       tags:
@@ -208,15 +206,15 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             items:
               $ref: '#/definitions/internal.Meeting'
             type: array
-        '401':
+        "401":
           description: unauthorized
-        '500':
+        "500":
           description: could not load meetings
       security:
       - BearerAuth: []
@@ -238,18 +236,18 @@ paths:
       produces:
       - application/json
       responses:
-        '201':
+        "201":
           description: Created
           schema:
             $ref: '#/definitions/internal.Meeting'
-        '400':
+        "400":
           description: invalid json / title is required / startsAt must be in the
             future / host not found
-        '401':
+        "401":
           description: unauthorized
-        '403':
+        "403":
           description: only organizers can create meetings
-        '500':
+        "500":
           description: could not create meeting
       security:
       - BearerAuth: []
@@ -258,20 +256,12 @@ paths:
       - meetings
   /api/meetings/{token}/materials:
     get:
-      description: 'Возвращает название и описание встречи, ссылку на видеозапись,
-        расшифровку и протокол.
-
-        `status`: none — записи ещё нет, pending — запись есть, ждёт расшифровки (или
-        расшифровка не настроена),
-
-        processing — идёт расшифровка, done — всё готово, failed — расшифровка не
-        удалась.
-
-        Расшифровка и протокол — пустые строки, пока status не done. Протокол в формате
-        Markdown.
-
-        Ссылка `recordingUrl` защищена: для тега <video> передавайте JWT в query,
-        `?token=<jwt>`.'
+      description: |-
+        Возвращает название и описание встречи, ссылку на видеозапись, расшифровку и протокол.
+        `status`: none: записи ещё нет, pending: запись есть, ждёт расшифровки (или расшифровка не настроена),
+        processing: идёт расшифровка, done: всё готово, failed: расшифровка не удалась.
+        Расшифровка и протокол с пустыми строками, пока status не done. Протокол в формате Markdown.
+        Ссылка `recordingUrl` защищена: для тега <video> передавайте JWT в query, `?token=<jwt>`.
       parameters:
       - description: Токен из ссылки на встречу
         in: path
@@ -281,17 +271,17 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             $ref: '#/definitions/schemas.MeetingMaterialsResponse'
-        '401':
+        "401":
           description: unauthorized
-        '403':
+        "403":
           description: role is not assigned yet
-        '404':
+        "404":
           description: meeting not found
-        '500':
+        "500":
           description: could not load materials
       security:
       - BearerAuth: []
@@ -309,21 +299,21 @@ paths:
         required: true
         type: string
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             type: file
-        '206':
+        "206":
           description: Partial Content
           schema:
             type: file
-        '401':
+        "401":
           description: unauthorized
-        '403':
+        "403":
           description: role is not assigned yet
-        '404':
+        "404":
           description: recording not found
-        '500':
+        "500":
           description: could not load recording
       security:
       - BearerAuth: []
@@ -332,14 +322,11 @@ paths:
       - meetings
   /api/meetings/{token}/screen-share:
     get:
-      description: 'Сейчас право есть только у ведущего встречи. `canShare` — относится
-        к текущему пользователю,
-
-        `allowed` — все, кому разрешено (чтобы фронт показал кнопку демонстрации только
-        им).'
+      description: |-
+        Сейчас право есть только у ведущего встречи. `canShare` - относится к текущему пользователю,
+        `allowed` все, кому разрешено (чтобы фронт показал кнопку демонстрации только им).
       parameters:
-      - &id001
-        description: Токен из ссылки на встречу
+      - description: Токен из ссылки на встречу
         in: path
         name: token
         required: true
@@ -347,87 +334,73 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             $ref: '#/definitions/schemas.ScreenShareResponse'
-        '401': &id002
+        "401":
           description: unauthorized
-        '403': &id003
+        "403":
           description: role is not assigned yet
-        '404': &id004
+        "404":
           description: meeting not found
-        '500':
+        "500":
           description: could not load meeting
-      security: &id005
+      security:
       - BearerAuth: []
       summary: Кто может показывать экран на встрече
       tags:
       - meetings
   /api/meetings/{token}/video-token:
     get:
-      description: 'Камеру и микрофон может публиковать любой участник, экран (`screen_share`)
-        — только тот,
-
-        кому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации
-        экрана.'
+      description: |-
+        Камеру и микрофон может публиковать любой участник, экран (`screen_share`) - только тот,
+        кому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации экрана.
       parameters:
-      - *id001
+      - description: Токен из ссылки на встречу
+        in: path
+        name: token
+        required: true
+        type: string
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             $ref: '#/definitions/schemas.VideoTokenResponse'
-        '401': *id002
-        '403': *id003
-        '404': *id004
-        '500':
+        "401":
+          description: unauthorized
+        "403":
+          description: role is not assigned yet
+        "404":
+          description: meeting not found
+        "500":
           description: could not issue video token
-        '503':
+        "503":
           description: video is not configured
-      security: *id005
+      security:
+      - BearerAuth: []
       summary: Токен для видеозвонка (LiveKit)
       tags:
       - meetings
   /api/meetings/{token}/ws:
     get:
-      description: 'Открывает WebSocket к комнате встречи ({token} последняя часть
-        ссылки на встречу).
-
-        Браузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query:
-        `?token=<jwt>`.
-
+      description: |-
+        Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).
+        Браузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: `?token=<jwt>`.
 
         Клиент → сервер:
-
-        - сообщение в чат: `{"channel":"chat"|"questions","text":"..."}` (можно с
-        `"type":"message"`);
-
-        - проверка активности, только ведущий встречи: `{"type":"presence_check","timeoutSec":30}`
-        (timeoutSec 5–300, по умолчанию 30);
-
+        - сообщение в чат: `{"channel":"chat"|"questions","text":"..."}` (можно с `"type":"message"`);
+        - проверка активности, только ведущий встречи: `{"type":"presence_check","timeoutSec":30}` (timeoutSec 5–300, по умолчанию 30);
         - подтверждение «я на месте»: `{"type":"presence_confirm","checkId":"..."}`.
-
-        Сервер → клиент: `{"type":"history","channel":"chat","messages":[...]}` (при
-        входе, по одному на чат),
-
+        Сервер → клиент: `{"type":"history","channel":"chat","messages":[...]}` (при входе, по одному на чат),
         `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`,
-
-        `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}`
-        (всем в комнате: участникам показать кнопку),
-
-        `{"type":"participants","participants":[{id,displayName,role,isHost,canShareScreen}]}`
-        (список подключённых:
-
-        приходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий
-        первым, по одной записи на аккаунт)
-
+        `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}` (всем в комнате: участникам показать кнопку),
+        `{"type":"participants","participants":[{id,displayName,role,isHost,canShareScreen}]}` (список подключённых:
+        приходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий первым, по одной записи на аккаунт)
         и `{"type":"error","error":"..."}`.
-
-        Не подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной
-        "inactive". Ведущий не проверяется.'
+        Не подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной "inactive". Ведущий не проверяется.
       parameters:
       - description: Токен из ссылки на встречу
         in: path
@@ -435,11 +408,11 @@ paths:
         required: true
         type: string
       responses:
-        '101':
+        "101":
           description: Switching Protocols
-        '401':
+        "401":
           description: unauthorized
-        '404':
+        "404":
           description: meeting not found
       security:
       - BearerAuth: []
@@ -452,15 +425,15 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             items:
               $ref: '#/definitions/schemas.UserResponse'
             type: array
-        '401':
+        "401":
           description: unauthorized
-        '500':
+        "500":
           description: could not load meetings
       security:
       - BearerAuth: []
@@ -471,13 +444,10 @@ paths:
     patch:
       consumes:
       - application/json
-      description: 'Эндпоинт для страницы админа, если она появится. Обновлять роль
-        можно в БД.
-
-        Роль member или organizer. Роль администратора через API не выдаётся и не
-        меняется.
-
-        Новая роль действует сразу: сервер читает роль из БД при каждом запросе.'
+      description: |-
+        Эндпоинт для страницы админа, если она появится. Обновлять роль можно в БД.
+        Роль member или organizer. Роль администратора через API не выдаётся и не меняется.
+        Новая роль действует сразу: сервер читает роль из БД при каждом запросе.
       parameters:
       - description: ID пользователя
         in: path
@@ -493,19 +463,19 @@ paths:
       produces:
       - application/json
       responses:
-        '200':
+        "200":
           description: OK
           schema:
             $ref: '#/definitions/schemas.AdminUserResponse'
-        '400':
+        "400":
           description: invalid json / invalid user id / role must be member or organizer
-        '401':
+        "401":
           description: unauthorized
-        '403':
+        "403":
           description: forbidden
-        '404':
+        "404":
           description: user not found
-        '500':
+        "500":
           description: could not update role
       security:
       - BearerAuth: []
@@ -515,7 +485,7 @@ paths:
   /health:
     get:
       responses:
-        '200':
+        "200":
           description: Сервис работает
           schema:
             additionalProperties:
@@ -524,4 +494,12 @@ paths:
       summary: Проверка здоровья сервиса
       tags:
       - health
-swagger: '2.0'
+schemes:
+- http
+securityDefinitions:
+  BearerAuth:
+    description: 'Формат: Bearer <token>'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

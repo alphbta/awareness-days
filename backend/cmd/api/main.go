@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+
+	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 
 func main() {
@@ -40,6 +42,7 @@ func main() {
 
 	if key, secret, url := os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("LIVEKIT_URL"); key != "" && secret != "" && url != "" {
 		cfg.Video = webrtc.NewLiveKitProvider(key, secret, url)
+		cfg.Egress = lksdk.NewEgressClient(url, key, secret)
 	}
 	api := internal.NewAPI(db, cfg)
 

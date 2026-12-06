@@ -7,6 +7,7 @@ import (
 	"backend/internal/room/pgstore"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 
 const chatHistoryLimit = 100
@@ -16,6 +17,7 @@ type Config struct {
 	PublicURL     string
 	Video         room.VideoProvider
 	RecordingsDir string
+	Egress        *lksdk.EgressClient
 }
 
 type API struct {
@@ -31,6 +33,6 @@ func NewAPI(db *pgxpool.Pool, cfg Config) *API {
 	return &API{
 		db:    db,
 		cfg:   cfg,
-		rooms: room.NewManager(pgstore.New(db), cfg.Video, chatHistoryLimit),
+		rooms: room.NewManager(pgstore.New(db), cfg.Video, cfg.Egress, chatHistoryLimit),
 	}
 }
