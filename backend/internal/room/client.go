@@ -39,6 +39,8 @@ func NewClient(a Author) *Client {
 
 func (c *Client) Done() <-chan struct{} { return c.done }
 
+func (c *Client) CanShareScreen() bool { return c.Host }
+
 func (c *Client) Close() { c.once.Do(func() { close(c.done) }) }
 
 func (c *Client) Kick(reason string) {

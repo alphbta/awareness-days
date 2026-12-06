@@ -14,7 +14,7 @@ const docTemplate = `{
     },
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
-        "paths": {
+            "paths": {
         "/api/admin/users": {
             "get": {
                 "security": [
@@ -294,6 +294,101 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/meetings/{token}/screen-share": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Сейчас право есть только у ведущего встречи. canShare — относится к текущему пользователю,\nallowed — все, кому разрешено (чтобы фронт показал кнопку демонстрации только им).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Кто может показывать экран на встрече",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/schemas.ScreenShareResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "role is not assigned yet"
+                    },
+                    "404": {
+                        "description": "meeting not found"
+                    },
+                    "500": {
+                        "description": "could not load meeting"
+                    }
+                }
+            }
+        },
+        "/api/meetings/{token}/video-token": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Камеру и микрофон может публиковать любой участник, экран (screen_share) — только тот,\nкому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации экрана.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Токен для видеозвонка (LiveKit)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/schemas.VideoTokenResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "role is not assigned yet"
+                    },
+                    "404": {
+                        "description": "meeting not found"
+                    },
+                    "500": {
+                        "description": "could not issue video token"
+                    },
+                    "503": {
+                        "description": "video is not configured"
+                    }
+                }
+            }
+        },
         "/api/meetings/{token}/ws": {
             "get": {
                 "security": [
@@ -301,7 +396,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ?token=<jwt>.\n\nКлиент → сервер:\n- сообщение в чат: {\"channel\":\"chat\"|\"questions\",\"text\":\"...\"} (можно с \"type\":\"message\");\n- проверка активности, только ведущий встречи: {\"type\":\"presence_check\",\"timeoutSec\":30} (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: {\"type\":\"presence_confirm\",\"checkId\":\"...\"}.\nСервер → клиент: {\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]} (при входе, по одному на чат),\n{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}},\n{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"} (всем в комнате: участникам показать кнопку)\nи {\"type\":\"error\",\"error\":\"...\"}.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
+                "description": "Открывает WebSocket к комнате встречи ({token} последняя часть ссылки на встречу).\nБраузер не умеет слать заголовки при WebSocket, поэтому JWT передаётся в query: ?token=<jwt>.\n\nКлиент → сервер:\n- сообщение в чат: {\"channel\":\"chat\"|\"questions\",\"text\":\"...\"} (можно с \"type\":\"message\");\n- проверка активности, только ведущий встречи: {\"type\":\"presence_check\",\"timeoutSec\":30} (timeoutSec 5–300, по умолчанию 30);\n- подтверждение «я на месте»: {\"type\":\"presence_confirm\",\"checkId\":\"...\"}.\nСервер → клиент: {\"type\":\"history\",\"channel\":\"chat\",\"messages\":[...]} (при входе, по одному на чат),\n{\"type\":\"message\",\"channel\":\"chat\",\"message\":{id,channel,author{id,displayName,role},text,createdAt}},\n{\"type\":\"presence_check\",\"checkId\":\"...\",\"timeoutSec\":30,\"expiresAt\":\"...\"} (всем в комнате: участникам показать кнопку),\n{\"type\":\"participants\",\"participants\":[{id,displayName,role,isHost,canShareScreen}]} (список подключённых:\nприходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий первым, по одной записи на аккаунт)\nи {\"type\":\"error\",\"error\":\"...\"}.\nНе подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной \"inactive\". Ведущий не проверяется.",
                 "tags": [
                     "meetings"
                 ],
@@ -581,6 +676,33 @@ const docTemplate = `{
                 }
             }
         },
+        "schemas.ScreenShareResponse": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "description": "все, кому разрешена демонстрация",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schemas.ScreenShareUser"
+                    }
+                },
+                "canShare": {
+                    "description": "может ли показывать экран текущий пользователь",
+                    "type": "boolean"
+                }
+            }
+        },
+        "schemas.ScreenShareUser": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
         "schemas.SetRoleRequest": {
             "type": "object",
             "properties": {
@@ -598,6 +720,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "schemas.VideoTokenResponse": {
+            "type": "object",
+            "properties": {
+                "canShareScreen": {
+                    "type": "boolean"
+                },
+                "roomName": {
+                    "type": "string"
+                },
+                "serverURL": {
+                    "type": "string"
+                },
+                "token": {
                     "type": "string"
                 }
             }

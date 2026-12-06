@@ -49,6 +49,8 @@ func (a *API) Router() http.Handler {
 				r.Post("/meetings", a.createMeeting)
 				r.Get("/meetings/{token}/ws", a.meetingWS)
 				r.Get("/meetings/{token}/materials", a.meetingMaterials)
+				r.Get("/meetings/{token}/screen-share", a.meetingScreenShare)
+				r.Get("/meetings/{token}/video-token", a.meetingVideoToken)
 				r.Get("/meetings/{token}/recording", a.meetingRecording)
 			})
 

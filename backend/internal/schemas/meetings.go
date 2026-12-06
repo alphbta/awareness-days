@@ -17,3 +17,20 @@ type MeetingMaterialsResponse struct {
 	Protocol     string `json:"protocol"`
 	Status       string `json:"status" enums:"none,pending,processing,done,failed"`
 }
+
+type ScreenShareUser struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+type ScreenShareResponse struct {
+	CanShare bool              `json:"canShare"`
+	Allowed  []ScreenShareUser `json:"allowed"`
+}
+
+type VideoTokenResponse struct {
+	Token          string `json:"token"`
+	ServerURL      string `json:"serverURL"`
+	RoomName       string `json:"roomName"`
+	CanShareScreen bool   `json:"canShareScreen"`
+}

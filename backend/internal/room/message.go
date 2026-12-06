@@ -76,7 +76,16 @@ const (
 	EventError   = "error"
 
 	EventPresenceCheck = "presence_check"
+	EventParticipants  = "participants"
 )
+
+type Participant struct {
+	ID             string `json:"id"`
+	DisplayName    string `json:"displayName"`
+	Role           string `json:"role"`
+	IsHost         bool   `json:"isHost"`
+	CanShareScreen bool   `json:"canShareScreen"`
+}
 
 type Event struct {
 	Type     string    `json:"type"`
@@ -88,4 +97,6 @@ type Event struct {
 	CheckID    string     `json:"checkId,omitempty"`
 	TimeoutSec int        `json:"timeoutSec,omitempty"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+
+	Participants []Participant `json:"participants,omitempty"`
 }

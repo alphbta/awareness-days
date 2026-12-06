@@ -33,7 +33,9 @@ const (
 // @Description - подтверждение «я на месте»: `{"type":"presence_confirm","checkId":"..."}`.
 // @Description Сервер → клиент: `{"type":"history","channel":"chat","messages":[...]}` (при входе, по одному на чат),
 // @Description `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`,
-// @Description `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}` (всем в комнате: участникам показать кнопку)
+// @Description `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}` (всем в комнате: участникам показать кнопку),
+// @Description `{"type":"participants","participants":[{id,displayName,role,isHost,canShareScreen}]}` (список подключённых:
+// @Description приходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий первым, по одной записи на аккаунт)
 // @Description и `{"type":"error","error":"..."}`.
 // @Description Не подтвердившие за timeoutSec отключаются с кодом закрытия 4001 и причиной "inactive". Ведущий не проверяется.
 // @Tags meetings

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"sort"
 	"time"
 )
 
@@ -79,6 +80,7 @@ func (p *Presence) Run() {
 		select {
 		case c := <-p.join:
 			p.clients[c] = struct{}{}
+			p.broadcastParticipants()
 
 		case c := <-p.leave:
 			delete(p.clients, c)
@@ -88,6 +90,7 @@ func (p *Presence) Run() {
 					endCheck()
 				}
 			}
+			p.broadcastParticipants()
 
 		case req := <-p.start:
 			if !req.from.Host {
@@ -149,6 +152,44 @@ func (p *Presence) Run() {
 			endCheck()
 			return
 		}
+	}
+}
+
+func (p *Presence) participants() []Participant {
+	byID := make(map[string]*Participant, len(p.clients))
+	for c := range p.clients {
+		pt := byID[c.Author.ID]
+		if pt == nil {
+			pt = &Participant{ID: c.Author.ID, DisplayName: c.Author.DisplayName, Role: c.Author.Role}
+			byID[c.Author.ID] = pt
+		}
+		if c.Host {
+			pt.IsHost = true
+		}
+		if c.CanShareScreen() {
+			pt.CanShareScreen = true
+		}
+	}
+	out := make([]Participant, 0, len(byID))
+	for _, pt := range byID {
+		out = append(out, *pt)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsHost != out[j].IsHost {
+			return out[i].IsHost
+		}
+		if out[i].DisplayName != out[j].DisplayName {
+			return out[i].DisplayName < out[j].DisplayName
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func (p *Presence) broadcastParticipants() {
+	data := MarshalEvent(Event{Type: EventParticipants, Participants: p.participants()})
+	for c := range p.clients {
+		c.TrySend(data)
 	}
 }
 

@@ -92,6 +92,24 @@ definitions:
       password:
         type: string
     type: object
+  schemas.ScreenShareResponse:
+    properties:
+      allowed:
+        description: все, кому разрешена демонстрация
+        items:
+          $ref: '#/definitions/schemas.ScreenShareUser'
+        type: array
+      canShare:
+        description: может ли показывать экран текущий пользователь
+        type: boolean
+    type: object
+  schemas.ScreenShareUser:
+    properties:
+      displayName:
+        type: string
+      id:
+        type: string
+    type: object
   schemas.SetRoleRequest:
     properties:
       role:
@@ -104,6 +122,17 @@ definitions:
       displayName:
         type: string
       id:
+        type: string
+    type: object
+  schemas.VideoTokenResponse:
+    properties:
+      canShareScreen:
+        type: boolean
+      roomName:
+        type: string
+      serverURL:
+        type: string
+      token:
         type: string
     type: object
 info:
@@ -244,8 +273,7 @@ paths:
         Ссылка `recordingUrl` защищена: для тега <video> передавайте JWT в query,
         `?token=<jwt>`.'
       parameters:
-      - &id001
-        description: Токен из ссылки на встречу
+      - description: Токен из ссылки на встречу
         in: path
         name: token
         required: true
@@ -265,7 +293,7 @@ paths:
           description: meeting not found
         '500':
           description: could not load materials
-      security: &id002
+      security:
       - BearerAuth: []
       summary: 'Материалы встречи: запись, расшифровка и протокол'
       tags:
@@ -275,7 +303,11 @@ paths:
       description: 'Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT
         можно передать в query: `?token=<jwt>`.'
       parameters:
-      - *id001
+      - description: Токен из ссылки на встречу
+        in: path
+        name: token
+        required: true
+        type: string
       responses:
         '200':
           description: OK
@@ -293,8 +325,70 @@ paths:
           description: recording not found
         '500':
           description: could not load recording
-      security: *id002
+      security:
+      - BearerAuth: []
       summary: Видеозапись встречи
+      tags:
+      - meetings
+  /api/meetings/{token}/screen-share:
+    get:
+      description: 'Сейчас право есть только у ведущего встречи. `canShare` — относится
+        к текущему пользователю,
+
+        `allowed` — все, кому разрешено (чтобы фронт показал кнопку демонстрации только
+        им).'
+      parameters:
+      - &id001
+        description: Токен из ссылки на встречу
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/schemas.ScreenShareResponse'
+        '401': &id002
+          description: unauthorized
+        '403': &id003
+          description: role is not assigned yet
+        '404': &id004
+          description: meeting not found
+        '500':
+          description: could not load meeting
+      security: &id005
+      - BearerAuth: []
+      summary: Кто может показывать экран на встрече
+      tags:
+      - meetings
+  /api/meetings/{token}/video-token:
+    get:
+      description: 'Камеру и микрофон может публиковать любой участник, экран (`screen_share`)
+        — только тот,
+
+        кому это разрешено (см. /screen-share): остальным LiveKit откажет в публикации
+        экрана.'
+      parameters:
+      - *id001
+      produces:
+      - application/json
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/schemas.VideoTokenResponse'
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '500':
+          description: could not issue video token
+        '503':
+          description: video is not configured
+      security: *id005
+      summary: Токен для видеозвонка (LiveKit)
       tags:
       - meetings
   /api/meetings/{token}/ws:
@@ -322,7 +416,13 @@ paths:
         `{"type":"message","channel":"chat","message":{id,channel,author{id,displayName,role},text,createdAt}}`,
 
         `{"type":"presence_check","checkId":"...","timeoutSec":30,"expiresAt":"..."}`
-        (всем в комнате: участникам показать кнопку)
+        (всем в комнате: участникам показать кнопку),
+
+        `{"type":"participants","participants":[{id,displayName,role,isHost,canShareScreen}]}`
+        (список подключённых:
+
+        приходит всем при каждом входе и выходе, в том числе самому вошедшему; ведущий
+        первым, по одной записи на аккаунт)
 
         и `{"type":"error","error":"..."}`.
 
