@@ -3,8 +3,6 @@ package internal
 import (
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"backend/internal/schemas"
@@ -60,45 +58,55 @@ func (a *API) meetingMaterials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, res)
 }
 
-// @Summary Видеозапись встречи
-// @Description Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT можно передать в query: `?token=<jwt>`.
+// @Summary Список записей встречи
+// @Description Возвращает массив записей для встречи. JWT можно передать в query: `?token=<jwt>`.
 // @Tags meetings
 // @Security BearerAuth
 // @Param token path string true "Токен из ссылки на встречу"
-// @Success 200 {file} binary
-// @Success 206 {file} binary
+// @Success 200 {array} schemas.Recording
 // @Failure 401 "unauthorized"
-// @Failure 403 "role is not assigned yet"
-// @Failure 404 "recording not found"
-// @Failure 500 "could not load recording"
-// @Router /api/meetings/{token}/recording [get]
-func (a *API) meetingRecording(w http.ResponseWriter, r *http.Request) {
-	var file string
+// @Failure 404 "meeting not found"
+// @Failure 500 "could not load recordings"
+// @Router /api/meetings/{token}/recordings [get]
+func (a *API) meetingRecordings(w http.ResponseWriter, r *http.Request) {
+	var meetingID string
 	err := a.db.QueryRow(r.Context(),
-		`SELECT mm.recording_file
-		 FROM meetings m JOIN meeting_materials mm ON mm.meeting_id = m.id
-		 WHERE m.link_token = $1 AND mm.recording_file <> ''`, chi.URLParam(r, "token"),
-	).Scan(&file)
+		`SELECT id::text FROM meetings WHERE link_token = $1`,
+		chi.URLParam(r, "token"),
+	).Scan(&meetingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, 404, "recording not found")
+		writeError(w, 404, "meeting not found")
 		return
 	}
 	if err != nil {
-		writeError(w, 500, "could not load recording")
+		writeError(w, 500, "could not load meeting")
 		return
 	}
 
-	name := filepath.Base(file)
-	f, err := os.Open(filepath.Join(a.cfg.RecordingsDir, name))
+	rows, err := a.db.Query(r.Context(),
+		`SELECT id::text, link, started_at, ended_at
+		 FROM meeting_recordings
+		 WHERE meeting_id = $1
+		 ORDER BY started_at DESC`, meetingID)
 	if err != nil {
-		writeError(w, 404, "recording not found")
+		writeError(w, 500, "could not load recordings")
 		return
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.IsDir() {
-		writeError(w, 404, "recording not found")
+	defer rows.Close()
+
+	recordings := make([]schemas.Recording, 0)
+	for rows.Next() {
+		var rec schemas.Recording
+		if err := rows.Scan(&rec.ID, &rec.Link, &rec.StartedAt, &rec.EndedAt); err != nil {
+			writeError(w, 500, "could not load recordings")
+			return
+		}
+		recordings = append(recordings, rec)
+	}
+	if rows.Err() != nil {
+		writeError(w, 500, "could not load recordings")
 		return
 	}
-	http.ServeContent(w, r, name, st.ModTime(), f)
+
+	writeJSON(w, 200, recordings)
 }

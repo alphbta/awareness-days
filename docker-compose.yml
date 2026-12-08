@@ -55,12 +55,25 @@ services:
       EGRESS_CONFIG_FILE: /etc/egress.yaml
     volumes:
       - ./backend/egress.yaml:/etc/egress.yaml:ro
-      - ./backend/recordings:/out               # локальная папка для записей
     depends_on:
       livekit:
         condition: service_started
       redis:
         condition: service_healthy
+    networks:
+      - livekit-net
+
+  minio:
+    image: chainguard/minio:latest
+    ports:
+      - "9000:9000"      # API
+      - "9001:9001"      # Web UI
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
     networks:
       - livekit-net
 
@@ -82,3 +95,4 @@ networks:
 volumes:
   whisper_models:
   postgres_data:
+  minio_data:

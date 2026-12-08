@@ -34,3 +34,16 @@ type VideoTokenResponse struct {
 	RoomName       string `json:"roomName"`
 	CanShareScreen bool   `json:"canShareScreen"`
 }
+
+type RecordData struct {
+	Link      string
+	StartedAt time.Time
+	EndedAt   time.Time
+}
+
+type Recording struct {
+	ID        string    `json:"id"`
+	Link      string    `json:"link"`
+	StartedAt time.Time `json:"startedAt"`
+	EndedAt   time.Time `json:"endedAt"`
+}

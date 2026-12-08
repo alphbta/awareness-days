@@ -11,6 +11,7 @@ import (
 
 	"backend/internal"
 	"backend/internal/materials"
+	"backend/internal/storage"
 	"backend/internal/transcribe"
 	"backend/internal/webrtc"
 
@@ -44,7 +45,12 @@ func main() {
 		cfg.Video = webrtc.NewLiveKitProvider(key, secret, url)
 		cfg.Egress = lksdk.NewEgressClient(url, key, secret)
 	}
-	api := internal.NewAPI(db, cfg)
+
+	storage, err := storage.NewStorageService()
+	if err != nil {
+		log.Println("create video storage error:", err)
+	}
+	api := internal.NewAPI(db, cfg, storage)
 
 	worker := &materials.Worker{DB: db, Dir: cfg.RecordingsDir}
 	if u := os.Getenv("TRANSCRIBE_URL"); u != "" {

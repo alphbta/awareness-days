@@ -80,6 +80,17 @@ definitions:
       transcript:
         type: string
     type: object
+  schemas.Recording:
+    properties:
+      endedAt:
+        type: string
+      id:
+        type: string
+      link:
+        type: string
+      startedAt:
+        type: string
+    type: object
   schemas.RegisterRequest:
     properties:
       displayName:
@@ -288,10 +299,65 @@ paths:
       summary: 'Материалы встречи: запись, расшифровка и протокол'
       tags:
       - meetings
-  /api/meetings/{token}/recording:
+  /api/meetings/{token}/record:
+    delete:
+      description: Останавливает активную запись, дожидается завершения Egress и сохраняет
+        информацию о записи в БД. Доступно только хосту встречи.
+      parameters:
+      - description: Токен из ссылки на встречу
+        in: path
+        name: token
+        required: true
+        type: string
+      responses:
+        "204":
+          description: recording stopped and saved
+        "401":
+          description: unauthorized
+        "403":
+          description: only host can record
+        "404":
+          description: meeting not found
+        "409":
+          description: room is not active
+        "500":
+          description: could not stop recording
+      security:
+      - BearerAuth: []
+      summary: Остановить запись встречи
+      tags:
+      - meetings
+    post:
+      description: Запускает запись (Egress) для указанной встречи. Доступно только
+        хосту встречи.
+      parameters:
+      - description: Токен из ссылки на встречу
+        in: path
+        name: token
+        required: true
+        type: string
+      responses:
+        "204":
+          description: recording started
+        "401":
+          description: unauthorized
+        "403":
+          description: only host can record
+        "404":
+          description: meeting not found
+        "409":
+          description: room is not active
+        "500":
+          description: could not start recording
+      security:
+      - BearerAuth: []
+      summary: Начать запись встречи
+      tags:
+      - meetings
+  /api/meetings/{token}/recordings:
     get:
-      description: 'Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT
-        можно передать в query: `?token=<jwt>`.'
+      description: 'Возвращает массив записей для встречи. JWT можно передать в query:
+        `?token=<jwt>`.'
       parameters:
       - description: Токен из ссылки на встречу
         in: path
@@ -302,22 +368,18 @@ paths:
         "200":
           description: OK
           schema:
-            type: file
-        "206":
-          description: Partial Content
-          schema:
-            type: file
+            items:
+              $ref: '#/definitions/schemas.Recording'
+            type: array
         "401":
           description: unauthorized
-        "403":
-          description: role is not assigned yet
         "404":
-          description: recording not found
+          description: meeting not found
         "500":
-          description: could not load recording
+          description: could not load recordings
       security:
       - BearerAuth: []
-      summary: Видеозапись встречи
+      summary: Список записей встречи
       tags:
       - meetings
   /api/meetings/{token}/screen-share:

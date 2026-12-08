@@ -245,18 +245,102 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/meetings/{token}/recording": {
+        "/api/meetings/{token}/record": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Запускает запись (Egress) для указанной встречи. Доступно только хосту встречи.",
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Начать запись встречи",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "recording started"
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "only host can record"
+                    },
+                    "404": {
+                        "description": "meeting not found"
+                    },
+                    "409": {
+                        "description": "room is not active"
+                    },
+                    "500": {
+                        "description": "could not start recording"
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Останавливает активную запись, дожидается завершения Egress и сохраняет информацию о записи в БД. Доступно только хосту встречи.",
+                "tags": [
+                    "meetings"
+                ],
+                "summary": "Остановить запись встречи",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Токен из ссылки на встречу",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "recording stopped and saved"
+                    },
+                    "401": {
+                        "description": "unauthorized"
+                    },
+                    "403": {
+                        "description": "only host can record"
+                    },
+                    "404": {
+                        "description": "meeting not found"
+                    },
+                    "409": {
+                        "description": "room is not active"
+                    },
+                    "500": {
+                        "description": "could not stop recording"
+                    }
+                }
+            }
+        },
+        "/api/meetings/{token}/recordings": {
             "get": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Отдаёт файл записи с поддержкой Range (перемотка в плеере). JWT можно передать в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
+                "description": "Возвращает массив записей для встречи. JWT можно передать в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
                 "tags": [
                     "meetings"
                 ],
-                "summary": "Видеозапись встречи",
+                "summary": "Список записей встречи",
                 "parameters": [
                     {
                         "type": "string",
@@ -270,26 +354,20 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "file"
-                        }
-                    },
-                    "206": {
-                        "description": "Partial Content",
-                        "schema": {
-                            "type": "file"
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/schemas.Recording"
+                            }
                         }
                     },
                     "401": {
                         "description": "unauthorized"
                     },
-                    "403": {
-                        "description": "role is not assigned yet"
-                    },
                     "404": {
-                        "description": "recording not found"
+                        "description": "meeting not found"
                     },
                     "500": {
-                        "description": "could not load recording"
+                        "description": "could not load recordings"
                     }
                 }
             }
@@ -654,6 +732,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "transcript": {
+                    "type": "string"
+                }
+            }
+        },
+        "schemas.Recording": {
+            "type": "object",
+            "properties": {
+                "endedAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "startedAt": {
                     "type": "string"
                 }
             }

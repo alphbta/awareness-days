@@ -1,8 +1,11 @@
 package room
 
 import (
+	"backend/internal/schemas"
 	"context"
 	"fmt"
+	"net/url"
+	"os"
 	"sync"
 	"time"
 
@@ -107,11 +110,11 @@ func (r *Room) stop() {
 	r.Questions.Stop()
 }
 
-func (r *Room) StartRecording(ctx context.Context, roomName string) (string, error) {
+func (r *Room) StartRecording(ctx context.Context, roomName string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.egressID != "" {
-		return r.egressID, fmt.Errorf("recording already started")
+		return fmt.Errorf("recording already started")
 	}
 	req := &livekit.RoomCompositeEgressRequest{
 		RoomName: roomName,
@@ -119,34 +122,81 @@ func (r *Room) StartRecording(ctx context.Context, roomName string) (string, err
 		Output: &livekit.RoomCompositeEgressRequest_File{
 			File: &livekit.EncodedFileOutput{
 				FileType:        livekit.EncodedFileType_MP4,
-				Filepath:        fmt.Sprintf("/out/%s-%d.mp4", r.MeetingID, time.Now().Unix()),
+				Filepath:        fmt.Sprintf("recordings/%s-%s.mp4", r.MeetingID, time.Now().Format("2006-01-02_15-04-05")),
 				DisableManifest: true,
+
+				Output: &livekit.EncodedFileOutput_S3{
+					S3: &livekit.S3Upload{
+						AccessKey:      os.Getenv("MINIO_ROOT_USER"),
+						Secret:         os.Getenv("MINIO_ROOT_PASSWORD"),
+						Endpoint:       os.Getenv("LIVEKIT_MINIO_ENDPOINT"),
+						Bucket:         os.Getenv("MINIO_BUCKET"),
+						Region:         "us-east-1",
+						ForcePathStyle: true,
+					},
+				},
 			},
 		},
 	}
 	info, err := r.egress.StartRoomCompositeEgress(ctx, req)
 	if err != nil {
-		return "", err
+		return err
 	}
 	r.egressID = info.EgressId
-	return r.egressID, nil
+	return nil
 }
 
-func (r *Room) StopRecording(ctx context.Context) error {
+func (r *Room) StopRecording(ctx context.Context) (schemas.RecordData, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.egressID == "" {
-		return nil
-	}
-
-	_, err := r.egress.StopEgress(ctx, &livekit.StopEgressRequest{
-		EgressId: r.egressID,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to stop recording: %w", err)
-	}
-
+	egressID := r.egressID
 	r.egressID = ""
-	return nil
+	r.mu.Unlock()
+
+	data := schemas.RecordData{}
+	if egressID == "" {
+		return data, nil
+	}
+
+	if _, err := r.egress.StopEgress(ctx, &livekit.StopEgressRequest{EgressId: egressID}); err != nil {
+		return data, fmt.Errorf("failed to stop recording: %w", err)
+	}
+
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	timeout := time.After(2 * time.Minute)
+
+	for {
+		select {
+		case <-ticker.C:
+			resp, err := r.egress.ListEgress(ctx, &livekit.ListEgressRequest{EgressId: egressID})
+			if err != nil {
+				continue
+			}
+			if len(resp.Items) == 0 {
+				continue
+			}
+			info := resp.Items[0]
+			switch info.Status {
+			case livekit.EgressStatus_EGRESS_COMPLETE:
+				if len(info.FileResults) > 0 {
+					u, err := url.Parse(info.FileResults[0].Location)
+					if err != nil {
+						return data, fmt.Errorf("failed to parse location: %w", err)
+					}
+
+					data.Link = fmt.Sprintf("http://%s%s", os.Getenv("MINIO_PUBLIC_ENDPOINT"), u.Path)
+					data.StartedAt = time.Unix(0, info.StartedAt)
+					data.EndedAt = time.Unix(0, info.EndedAt)
+					return data, nil
+				}
+				return data, fmt.Errorf("egress complete but no file results")
+			case livekit.EgressStatus_EGRESS_FAILED, livekit.EgressStatus_EGRESS_ABORTED:
+				return data, fmt.Errorf("egress ended with status %s", info.Status)
+			}
+		case <-timeout:
+			return data, fmt.Errorf("timeout waiting for egress to complete")
+		case <-ctx.Done():
+			return data, ctx.Err()
+		}
+	}
 }
