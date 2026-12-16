@@ -206,7 +206,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Возвращает название и описание встречи, ссылку на видеозапись, расшифровку и протокол.\n` + "`" + `status` + "`" + `: none: записи ещё нет, pending: запись есть, ждёт расшифровки (или расшифровка не настроена),\nprocessing: идёт расшифровка, done: всё готово, failed: расшифровка не удалась.\nРасшифровка и протокол с пустыми строками, пока status не done. Протокол в формате Markdown.\nСсылка ` + "`" + `recordingUrl` + "`" + ` защищена: для тега \u003cvideo\u003e передавайте JWT в query, ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
+                "description": "Возвращает название и описание встречи, временные ссылки на видеозапись, расшифровку (.txt) и протокол (.md).\nФайлы лежат в S3 (три бакета), ссылки действуют около часа - для скачивания запрашивайте материалы заново.\n` + "`" + `status` + "`" + `: none: записи ещё нет, pending: запись есть, ждёт расшифровки (или расшифровка не настроена),\nprocessing: идёт расшифровка, done: всё готово, failed: расшифровка не удалась.\nПоля ` + "`" + `transcript` + "`" + ` и ` + "`" + `protocol` + "`" + ` содержат тот же текст, что и файлы; пустые, пока status не done.",
                 "produces": [
                     "application/json"
                 ],
@@ -252,7 +252,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Запускает запись (Egress) для указанной встречи. Доступно только хосту встречи.",
+                "description": "Запускает запись комнаты (LiveKit Egress), файл загружается в S3-бакет записей.\nДоступно только ведущему встречи. После остановки запись попадает в список записей,\nа затем автоматически расшифровывается и превращается в протокол.",
                 "tags": [
                     "meetings"
                 ],
@@ -280,10 +280,13 @@ const docTemplate = `{
                         "description": "meeting not found"
                     },
                     "409": {
-                        "description": "room is not active"
+                        "description": "recording already started"
                     },
                     "500": {
                         "description": "could not start recording"
+                    },
+                    "503": {
+                        "description": "recording is not configured"
                     }
                 }
             },
@@ -293,7 +296,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Останавливает активную запись, дожидается завершения Egress и сохраняет информацию о записи в БД. Доступно только хосту встречи.",
+                "description": "Просит остановить запись и сразу отвечает 202. Файл догружается в S3 в фоне:\nкогда он готов, запись появляется в ` + "`" + `/recordings` + "`" + `, а материалы встречи получают статус ` + "`" + `pending` + "`" + `.\nЕсли ведущий не остановит запись, она завершится вместе с комнатой.",
                 "tags": [
                     "meetings"
                 ],
@@ -308,8 +311,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "recording stopped and saved"
+                    "202": {
+                        "description": "stopping, the file will appear shortly"
                     },
                     "401": {
                         "description": "unauthorized"
@@ -321,10 +324,13 @@ const docTemplate = `{
                         "description": "meeting not found"
                     },
                     "409": {
-                        "description": "room is not active"
+                        "description": "recording is not active"
                     },
                     "500": {
                         "description": "could not stop recording"
+                    },
+                    "503": {
+                        "description": "recording is not configured"
                     }
                 }
             }
@@ -336,7 +342,10 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Возвращает массив записей для встречи. JWT можно передать в query: ` + "`" + `?token=\u003cjwt\u003e` + "`" + `.",
+                "description": "Возвращает массив записей встречи (новые первыми). ` + "`" + `link` + "`" + ` - временная ссылка на файл в S3 (около часа).",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "meetings"
                 ],
@@ -715,6 +724,9 @@ const docTemplate = `{
                 "protocol": {
                     "type": "string"
                 },
+                "protocolUrl": {
+                    "type": "string"
+                },
                 "recordingUrl": {
                     "type": "string"
                 },
@@ -732,6 +744,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "transcript": {
+                    "type": "string"
+                },
+                "transcriptUrl": {
                     "type": "string"
                 }
             }

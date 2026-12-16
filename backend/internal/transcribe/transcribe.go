@@ -1,4 +1,3 @@
-// Package transcribe Клиент к локальному серверу распознавания речи
 package transcribe
 
 import (
@@ -39,12 +38,15 @@ func (c *Client) Transcribe(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	return c.TranscribeReader(ctx, filepath.Base(path), f)
+}
 
+func (c *Client) TranscribeReader(ctx context.Context, name string, file io.Reader) (string, error) {
 	pr, pw := io.Pipe()
 	defer pr.Close()
 	mw := multipart.NewWriter(pw)
 	go func() {
-		pw.CloseWithError(c.writeForm(mw, f, filepath.Base(path)))
+		pw.CloseWithError(c.writeForm(mw, file, name))
 	}()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/audio/transcriptions", pr)

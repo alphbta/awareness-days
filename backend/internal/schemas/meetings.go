@@ -10,12 +10,14 @@ type CreateMeetingRequest struct {
 }
 
 type MeetingMaterialsResponse struct {
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	RecordingURL string `json:"recordingUrl"`
-	Transcript   string `json:"transcript"`
-	Protocol     string `json:"protocol"`
-	Status       string `json:"status" enums:"none,pending,processing,done,failed"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	RecordingURL  string `json:"recordingUrl"`
+	TranscriptURL string `json:"transcriptUrl"`
+	ProtocolURL   string `json:"protocolUrl"`
+	Transcript    string `json:"transcript"`
+	Protocol      string `json:"protocol"`
+	Status        string `json:"status" enums:"none,pending,processing,done,failed"`
 }
 
 type ScreenShareUser struct {
@@ -33,12 +35,6 @@ type VideoTokenResponse struct {
 	ServerURL      string `json:"serverURL"`
 	RoomName       string `json:"roomName"`
 	CanShareScreen bool   `json:"canShareScreen"`
-}
-
-type RecordData struct {
-	Link      string
-	StartedAt time.Time
-	EndedAt   time.Time
 }
 
 type Recording struct {

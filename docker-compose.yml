@@ -13,6 +13,8 @@ services:
       - ./backend/migrations/003_chat_messages.sql:/docker-entrypoint-initdb.d/003_chat_messages.sql:ro
       - ./backend/migrations/004_roles.sql:/docker-entrypoint-initdb.d/004_roles.sql:ro
       - ./backend/migrations/005_meeting_materials.sql:/docker-entrypoint-initdb.d/005_meeting_materials.sql:ro
+      - ./backend/migrations/006_meeting_record.sql:/docker-entrypoint-initdb.d/006_meeting_record.sql:ro
+      - ./backend/migrations/007_s3_storage.sql:/docker-entrypoint-initdb.d/007_s3_storage.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d awareness_days"]
       interval: 5s
@@ -37,7 +39,7 @@ services:
     ports:
       - "7880:7880"
       - "7881:7881"
-      - "50000-50010:50000-50010/udp"
+      - "50000-50200:50000-50200/udp"
     volumes:
       - ./backend/livekit.yaml:/etc/livekit.yaml:ro
     depends_on:
@@ -63,19 +65,37 @@ services:
     networks:
       - livekit-net
 
+  # S3-хранилище файлов встреч. Бакеты (recordings, transcripts, protocols) создаёт бэкенд при старте.
+  # Пароли берутся из backend/.env, поэтому запуск: docker compose --env-file backend/.env up -d
+  # ВАЖНО: MinIO Community Edition больше не развивается (репозиторий в архиве, официальные образы не
+  # публикуются). Используется бесплатный образ Chainguard; код работает с любым S3 (Garage, SeaweedFS).
   minio:
-    image: chainguard/minio:latest
+    image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
     ports:
-      - "9000:9000"      # API
-      - "9001:9001"      # Web UI
+      - "9000:9000"      # S3 API
+      - "9001:9001"      # веб-консоль
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?задайте MINIO_ROOT_USER в backend/.env и запускайте с --env-file backend/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?задайте MINIO_ROOT_PASSWORD в backend/.env}
     volumes:
       - minio_data:/data
-    command: server /data --console-address ":9001"
+    command: ["server", "/data", "--console-address", ":9001"]
     networks:
       - livekit-net
+
+  # Локальная LLM для конспекта и решений протокола (бесплатно, без внешних сервисов).
+  # Запуск: docker compose --env-file backend/.env --profile llm up -d ollama
+  # Модель: docker compose exec ollama ollama pull qwen2.5:7b
+  # В backend/.env: LLM_URL=http://localhost:11434
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
 
   # Запуск: docker compose --profile transcription up -d whisper
   # В backend/.env: TRANSCRIBE_URL=http://localhost:8000
@@ -93,6 +113,7 @@ networks:
     driver: bridge
 
 volumes:
+  ollama_models:
   whisper_models:
   postgres_data:
   minio_data:

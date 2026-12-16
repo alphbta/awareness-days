@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"backend/internal"
 	"backend/internal/materials"
+	"backend/internal/recording"
 	"backend/internal/storage"
+	"backend/internal/summarize"
 	"backend/internal/transcribe"
 	"backend/internal/webrtc"
 
@@ -37,27 +40,56 @@ func main() {
 	cfg := internal.Config{
 		JWTSecret: env("JWT_SECRET", "change-me-in-production"),
 		PublicURL: env("WEB_ORIGIN", "http://localhost:5173"),
-
-		RecordingsDir: env("RECORDINGS_DIR", "./recordings"),
 	}
 
-	if key, secret, url := os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("LIVEKIT_URL"); key != "" && secret != "" && url != "" {
-		cfg.Video = webrtc.NewLiveKitProvider(key, secret, url)
-		cfg.Egress = lksdk.NewEgressClient(url, key, secret)
+	livekitURL, lkKey, lkSecret := os.Getenv("LIVEKIT_URL"), os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET")
+	if lkKey != "" && lkSecret != "" && livekitURL != "" {
+		cfg.Video = webrtc.NewLiveKitProvider(lkKey, lkSecret, livekitURL)
 	}
 
-	storage, err := storage.NewStorageService()
-	if err != nil {
-		log.Println("create video storage error:", err)
+	storeCfg := storage.Config{
+		Endpoint:          os.Getenv("MINIO_ENDPOINT"),
+		PublicEndpoint:    os.Getenv("MINIO_PUBLIC_ENDPOINT"),
+		AccessKey:         os.Getenv("MINIO_ROOT_USER"),
+		SecretKey:         os.Getenv("MINIO_ROOT_PASSWORD"),
+		UseSSL:            os.Getenv("MINIO_USE_SSL") == "true",
+		BucketRecordings:  env("MINIO_BUCKET", "recordings"),
+		BucketTranscripts: env("MINIO_BUCKET_TRANSCRIPTS", "transcripts"),
+		BucketProtocols:   env("MINIO_BUCKET_PROTOCOLS", "protocols"),
 	}
-	api := internal.NewAPI(db, cfg, storage)
+	store := connectStorage(ctx, storeCfg)
+	cfg.Store = store
 
-	worker := &materials.Worker{DB: db, Dir: cfg.RecordingsDir}
+	api := internal.NewAPI(db, cfg)
+
+	if cfg.Video != nil && store != nil {
+		api.SetRecorder(recording.New(
+			lksdk.NewEgressClient(livekitURL, lkKey, lkSecret),
+			recording.S3{
+				AccessKey: storeCfg.AccessKey,
+				Secret:    storeCfg.SecretKey,
+				// адрес MinIO так, как его видит контейнер egress (внутри docker-сети)
+				Endpoint: env("LIVEKIT_MINIO_ENDPOINT", "http://minio:9000"),
+				Bucket:   storeCfg.BucketRecordings,
+			},
+			api.RecordingFinished))
+	} else {
+		log.Println("recording is disabled: LiveKit or S3 storage is not configured")
+	}
+
+	worker := &materials.Worker{DB: db}
+	if store != nil {
+		worker.Files = store
+	}
 	if u := os.Getenv("TRANSCRIBE_URL"); u != "" {
 		worker.Transcriber = transcribe.New(u,
 			env("TRANSCRIBE_MODEL", "Systran/faster-whisper-small"),
 			env("TRANSCRIBE_LANGUAGE", "ru"),
 			os.Getenv("TRANSCRIBE_API_KEY"))
+	}
+	if u := os.Getenv("LLM_URL"); u != "" {
+		numCtx, _ := strconv.Atoi(env("LLM_NUM_CTX", "16384"))
+		worker.Summarizer = summarize.New(u, env("LLM_MODEL", "qwen2.5:7b"), numCtx)
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	defer stopWorker()
@@ -83,6 +115,27 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+}
+
+func connectStorage(ctx context.Context, cfg storage.Config) *storage.Store {
+	if cfg.Endpoint == "" {
+		log.Println("S3 storage is disabled: MINIO_ENDPOINT is not set")
+		return nil
+	}
+	var lastErr error
+	for i := 0; i < 10; i++ {
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		st, err := storage.New(c, cfg)
+		cancel()
+		if err == nil {
+			log.Println("S3 storage connected")
+			return st
+		}
+		lastErr = err
+		time.Sleep(3 * time.Second)
+	}
+	log.Printf("S3 storage is unavailable, recordings are disabled: %v", lastErr)
+	return nil
 }
 
 func env(key, fallback string) string {

@@ -1,3 +1,7 @@
+// Package protocol собирает протокол встречи из расшифровки записи. Содержательные
+// разделы дают либо локальная LLM (пакет summarize), либо запасной разбор текста
+// по правилам (RuleBased: частотная выжимка и поиск формулировок решений),
+// который работает без ИИ. Результат: Markdown
 package protocol
 
 import (
@@ -40,7 +44,23 @@ var stopWords = toSet(`это этот эта эти этого этом тог�
 такие всех всем все всё свой свои своё между после перед через потом сейчас просто значит
 например поэтому однако чтобы хотя пока тоже даже ещё себя тогда`)
 
-func Build(in Input) string {
+type Sections struct {
+	Summary   []string
+	Decisions []string
+	Source    string
+}
+
+func Build(in Input) string { return Render(in, RuleBased(in)) }
+
+func RuleBased(in Input) Sections {
+	sentences := splitSentences(in.Transcript)
+	return Sections{
+		Summary:   summarize(sentences, maxSummary),
+		Decisions: findDecisions(sentences, maxDecisions),
+	}
+}
+
+func Render(in Input, s Sections) string {
 	var b strings.Builder
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
@@ -63,21 +83,19 @@ func Build(in Input) string {
 		b.WriteString("Не указана.\n\n")
 	}
 
-	sentences := splitSentences(in.Transcript)
-
 	b.WriteString("## Краткое содержание\n\n")
-	if summary := summarize(sentences, maxSummary); len(summary) > 0 {
-		for _, s := range summary {
-			b.WriteString("- " + s + "\n")
+	if len(s.Summary) > 0 {
+		for _, line := range s.Summary {
+			b.WriteString("- " + oneLine(line) + "\n")
 		}
 	} else {
 		b.WriteString("Расшифровка пуста или слишком короткая.\n")
 	}
 
 	b.WriteString("\n## Решения и поручения\n\n")
-	if decisions := findDecisions(sentences, maxDecisions); len(decisions) > 0 {
-		for _, s := range decisions {
-			b.WriteString("- " + s + "\n")
+	if len(s.Decisions) > 0 {
+		for _, line := range s.Decisions {
+			b.WriteString("- " + oneLine(line) + "\n")
 		}
 	} else {
 		b.WriteString("Явных решений в записи не обнаружено.\n")
@@ -90,8 +108,12 @@ func Build(in Input) string {
 		}
 	}
 
-	b.WriteString("\n---\n_Протокол сформирован автоматически по расшифровке записи без участия человека. " +
-		"Перед использованием проверьте и при необходимости отредактируйте._\n")
+	how := "разбором текста по правилам"
+	if s.Source != "" {
+		how = "моделью " + s.Source
+	}
+	b.WriteString("\n---\n_Протокол сформирован автоматически по расшифровке записи (" + how +
+		") без участия человека. Перед использованием проверьте и при необходимости отредактируйте._\n")
 	return b.String()
 }
 
