@@ -53,24 +53,26 @@ services:
     restart: unless-stopped
     cap_add:
       - SYS_ADMIN
+    shm_size: 1gb
     environment:
       EGRESS_CONFIG_FILE: /etc/egress.yaml
     volumes:
       - ./backend/egress.yaml:/etc/egress.yaml:ro
+    network_mode: "service:livekit"
     depends_on:
       livekit:
         condition: service_started
       redis:
         condition: service_healthy
-    networks:
-      - livekit-net
+    # networks:
+    #   - livekit-net
 
   # S3-хранилище файлов встреч. Бакеты (recordings, transcripts, protocols) создаёт бэкенд при старте.
   # Пароли берутся из backend/.env, поэтому запуск: docker compose --env-file backend/.env up -d
   # ВАЖНО: MinIO Community Edition больше не развивается (репозиторий в архиве, официальные образы не
   # публикуются). Используется бесплатный образ Chainguard; код работает с любым S3 (Garage, SeaweedFS).
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: chainguard/minio:latest
     restart: unless-stopped
     ports:
       - "9000:9000"      # S3 API

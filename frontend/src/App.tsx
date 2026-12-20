@@ -3,6 +3,7 @@ import RoleSelect from './RoleSelect';
 import OrganizerDashboard from './OrganizerDashboard';
 import CreateMeeting from './CreateMeeting';
 import JoinMeeting from './JoinMeeting';
+import MeetingResults from './MeetingResults';
 
 function App() {
   const path = window.location.pathname;
@@ -11,10 +12,14 @@ function App() {
   if (path === '/dashboard/create') return <CreateMeeting />;
   if (path === '/dashboard') return <OrganizerDashboard />;
 
-  // Старый вариант (для обратной совместимости, если где-то еще остались ссылки ?id=)
+  // Результаты встречи: /meetings/:linkToken/results
+  if (path.startsWith('/meetings/') && path.endsWith('/results')) {
+    return <MeetingResults />;
+  }
+
+  // Старый вариант
   if (path === '/dashboard/join') return <JoinMeeting />;
 
-  // НОВОЕ
   if (path.startsWith('/meetings/')) return <JoinMeeting />;
 
   return <LoginPage />;
