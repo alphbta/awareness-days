@@ -62,10 +62,11 @@ func (a *API) meetingWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var author room.Author
-	err = a.db.QueryRow(r.Context(),
+	if claims.Guest {
+		author = room.Author{ID: claims.UserID, DisplayName: claims.Name, Role: roleMember, Guest: true}
+	} else if err = a.db.QueryRow(r.Context(),
 		`SELECT id::text, display_name, role FROM users WHERE id=$1`, claims.UserID,
-	).Scan(&author.ID, &author.DisplayName, &author.Role)
-	if err != nil {
+	).Scan(&author.ID, &author.DisplayName, &author.Role); err != nil {
 		writeError(w, 401, "user not found")
 		return
 	}

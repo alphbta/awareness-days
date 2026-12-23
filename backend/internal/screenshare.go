@@ -74,14 +74,16 @@ func (a *API) meetingVideoToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var name string
-	uid := currentUser(r).UserID
-	if err := a.db.QueryRow(r.Context(), `SELECT display_name FROM users WHERE id=$1`, uid).Scan(&name); err != nil {
-		writeError(w, 401, "user not found")
-		return
+	c := currentUser(r)
+	uid, name := c.UserID, c.Name
+	if !c.Guest {
+		if err := a.db.QueryRow(r.Context(), `SELECT display_name FROM users WHERE id=$1`, uid).Scan(&name); err != nil {
+			writeError(w, 401, "user not found")
+			return
+		}
 	}
 
-	share := canShareScreen(uid, hostID)
+	share := !c.Guest && canShareScreen(uid, hostID)
 	roomName := "meeting-" + meetingID
 	token, serverURL, err := a.cfg.Video.Token(roomName, uid, name, share)
 	if err != nil {

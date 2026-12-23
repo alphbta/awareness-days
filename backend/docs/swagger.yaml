@@ -52,6 +52,12 @@ definitions:
         example: 'День информирования: кибербезопасность'
         type: string
     type: object
+  schemas.GuestLoginRequest:
+    properties:
+      displayName:
+        example: Иван
+        type: string
+    type: object
   schemas.LoginRequest:
     properties:
       email:
@@ -174,6 +180,34 @@ paths:
       summary: Список всех пользователей (для администратора)
       tags:
       - admin
+  /api/auth/guest:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Для участников встречи: без регистрации и пароля, достаточно ника. Запись в БД не создаётся,
+        токен действует 12 часов. Роль гостя всегда member: чат, голос и камера на встрече по ссылке.
+        Списки встреч и пользователей, создание встреч и запись гостям недоступны (403).
+        Ник: 1-40 символов, без управляющих и невидимых символов; одинаковые ники у разных гостей допустимы.
+      parameters:
+      - description: Ник
+        in: body
+        name: guest-data
+        required: true
+        schema:
+          $ref: '#/definitions/schemas.GuestLoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: '{user: {id, displayName, role: member, guest: true}, token}'
+        "400":
+          description: displayName is required (1-40 characters, no control symbols)
+        "500":
+          description: could not issue token
+      summary: Вход гостя по нику
+      tags:
+      - auth
   /api/auth/login:
     post:
       parameters:

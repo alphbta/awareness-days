@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	_ "backend/docs"
+	"backend/internal/guest"
 
 	"github.com/go-chi/chi/v5"
 	httpSwagger "github.com/swaggo/http-swagger"
@@ -37,6 +38,7 @@ func (a *API) Router() http.Handler {
 	r.Route("/api", func(r chi.Router) {
 		r.Post("/auth/register", a.register)
 		r.Post("/auth/login", a.login)
+		r.Post("/auth/guest", a.guestLogin)
 
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware)
@@ -44,14 +46,18 @@ func (a *API) Router() http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole("member", "organizer", "admin"))
-				r.Get("/meetings", a.listMeetings)
-				r.Get("/users", a.listUsers)
-				r.Post("/meetings", a.createMeeting)
 				r.Get("/meetings/{token}/ws", a.meetingWS)
 				r.Get("/meetings/{token}/materials", a.meetingMaterials)
 				r.Get("/meetings/{token}/screen-share", a.meetingScreenShare)
 				r.Get("/meetings/{token}/video-token", a.meetingVideoToken)
 				r.Get("/meetings/{token}/recordings", a.meetingRecordings)
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(requireRegistered, requireRole("member", "organizer", "admin"))
+				r.Get("/meetings", a.listMeetings)
+				r.Get("/users", a.listUsers)
+				r.Post("/meetings", a.createMeeting)
 
 				r.Post("/meetings/{token}/record", a.meetingRecordStart)
 				r.Delete("/meetings/{token}/record", a.meetingRecordStop)
@@ -110,7 +116,13 @@ func (a *API) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := a.db.QueryRow(r.Context(), `SELECT role FROM users WHERE id=$1`, claims.UserID).Scan(&claims.Role); err != nil {
+		if claims.Guest {
+			if !guest.IsID(claims.UserID) || claims.Name == "" {
+				writeError(w, 401, "unauthorized")
+				return
+			}
+			claims.Role = roleMember
+		} else if err := a.db.QueryRow(r.Context(), `SELECT role FROM users WHERE id=$1`, claims.UserID).Scan(&claims.Role); err != nil {
 			writeError(w, 401, "user not found")
 			return
 		}
@@ -136,6 +148,16 @@ func requireRole(roles ...string) func(http.Handler) http.Handler {
 			writeError(w, 403, "forbidden")
 		})
 	}
+}
+
+func requireRegistered(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := currentUser(r); c == nil || c.Guest {
+			writeError(w, 403, "registration required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func currentUser(r *http.Request) *Claims {

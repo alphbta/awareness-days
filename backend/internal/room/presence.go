@@ -160,7 +160,7 @@ func (p *Presence) participants() []Participant {
 	for c := range p.clients {
 		pt := byID[c.Author.ID]
 		if pt == nil {
-			pt = &Participant{ID: c.Author.ID, DisplayName: c.Author.DisplayName, Role: c.Author.Role}
+			pt = &Participant{ID: c.Author.ID, DisplayName: c.Author.DisplayName, Role: c.Author.Role, Guest: c.Author.Guest}
 			byID[c.Author.ID] = pt
 		}
 		if c.Host {

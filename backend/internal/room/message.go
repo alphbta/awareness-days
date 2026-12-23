@@ -32,6 +32,7 @@ type Author struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
 	Role        string `json:"role"`
+	Guest       bool   `json:"guest,omitempty"`
 }
 
 type Message struct {
@@ -85,6 +86,7 @@ type Participant struct {
 	Role           string `json:"role"`
 	IsHost         bool   `json:"isHost"`
 	CanShareScreen bool   `json:"canShareScreen"`
+	Guest          bool   `json:"guest,omitempty"`
 }
 
 type Event struct {

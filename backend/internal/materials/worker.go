@@ -124,8 +124,8 @@ func (w *Worker) protocolInput(ctx context.Context, meetingID string) (protocol.
 		return in, err
 	}
 	rows, err := w.DB.Query(ctx,
-		`SELECT u.display_name, c.body
-		 FROM chat_messages c JOIN users u ON u.id = c.author_id
+		`SELECT COALESCE(u.display_name, c.guest_name), c.body
+		 FROM chat_messages c LEFT JOIN users u ON u.id = c.author_id
 		 WHERE c.meeting_id = $1 AND c.channel = 'questions'
 		 ORDER BY c.id LIMIT 200`, meetingID)
 	if err != nil {

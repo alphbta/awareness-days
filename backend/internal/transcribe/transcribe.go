@@ -73,6 +73,10 @@ func (c *Client) TranscribeReader(ctx context.Context, name string, file io.Read
 		if len(snippet) > 300 {
 			snippet = snippet[:300]
 		}
+		if resp.StatusCode == http.StatusNotFound {
+			return "", fmt.Errorf("transcription server returned 404: %s (модель %q не установлена на сервере? установите: POST %s/v1/models/%s)",
+				snippet, c.model, c.baseURL, c.model)
+		}
 		return "", fmt.Errorf("transcription server returned %d: %s", resp.StatusCode, snippet)
 	}
 	var out struct {

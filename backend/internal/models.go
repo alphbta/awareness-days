@@ -11,6 +11,7 @@ type User struct {
 	Email       string `json:"email"`
 	DisplayName string `json:"displayName"`
 	Role        string `json:"role"`
+	Guest       bool   `json:"guest,omitempty"` // true: вход по нику, аккаунта и записи в БД нет
 }
 
 type MeetingHost struct {
@@ -31,8 +32,12 @@ type Meeting struct {
 type Claims struct {
 	UserID string `json:"uid"`
 	Role   string `json:"role"`
+	Guest  bool   `json:"guest,omitempty"`
+	Name   string `json:"name,omitempty"`
 	jwt.RegisteredClaims
 }
+
+const roleMember = "member"
 
 type ctxKey string
 

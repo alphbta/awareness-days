@@ -52,6 +52,43 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/auth/guest": {
+            "post": {
+                "description": "Для участников встречи: без регистрации и пароля, достаточно ника. Запись в БД не создаётся,\nтокен действует 12 часов. Роль гостя всегда member: чат, голос и камера на встрече по ссылке.\nСписки встреч и пользователей, создание встреч и запись гостям недоступны (403).\nНик: 1-40 символов, без управляющих и невидимых символов; одинаковые ники у разных гостей допустимы.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Вход гостя по нику",
+                "parameters": [
+                    {
+                        "description": "Ник",
+                        "name": "guest-data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schemas.GuestLoginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "{user: {id, displayName, role: member, guest: true}, token}"
+                    },
+                    "400": {
+                        "description": "displayName is required (1-40 characters, no control symbols)"
+                    },
+                    "500": {
+                        "description": "could not issue token"
+                    }
+                }
+            }
+        },
         "/api/auth/login": {
             "post": {
                 "tags": [
@@ -701,6 +738,15 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "example": "День информирования: кибербезопасность"
+                }
+            }
+        },
+        "schemas.GuestLoginRequest": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string",
+                    "example": "Иван"
                 }
             }
         },

@@ -15,6 +15,7 @@ services:
       - ./backend/migrations/005_meeting_materials.sql:/docker-entrypoint-initdb.d/005_meeting_materials.sql:ro
       - ./backend/migrations/006_meeting_record.sql:/docker-entrypoint-initdb.d/006_meeting_record.sql:ro
       - ./backend/migrations/007_s3_storage.sql:/docker-entrypoint-initdb.d/007_s3_storage.sql:ro
+      - ./backend/migrations/008_guests.sql:/docker-entrypoint-initdb.d/008_guests.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d awareness_days"]
       interval: 5s
@@ -101,6 +102,11 @@ services:
 
   # Запуск: docker compose --profile transcription up -d whisper
   # В backend/.env: TRANSCRIBE_URL=http://localhost:8000
+  # Speaches сам модель не скачивает. Пока она не установлена, на /v1/audio/transcriptions отвечает 404 Not Found.
+  # Один раз после первого запуска (модель сохранится в томе whisper_models):
+  # curl.exe -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
+  # Проверить установленные модели: curl.exe http://localhost:8000/v1/models
+  # Имя модели должно совпадать с TRANSCRIBE_MODEL в backend/.env.
   whisper:
     image: ghcr.io/speaches-ai/speaches:latest-cpu
     profiles: ["transcription"]
