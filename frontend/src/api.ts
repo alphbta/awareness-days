@@ -48,12 +48,16 @@ function translateError(message: string): string {
     'invalid email or password': 'Неверная почта или пароль.',
     'email already registered': 'Пользователь с такой почтой уже зарегистрирован.',
     'email, displayName and password (10+ chars) are required': 'Заполните все поля. Пароль должен содержать не менее 10 символов.',
+    'displayName is required (1-40 characters, no control symbols)': 'Введите имя (1–40 символов, без управляющих и невидимых символов).',
     'unauthorized': 'Сессия завершена. Войдите снова.',
     'user not found': 'Пользователь не найден.',
     'only organizers can create meetings': 'Только организаторы могут создавать встречи.',
     'title is required': 'Введите название встречи.',
     'startsAt must be in the future': 'Дата и время встречи должны быть в будущем.',
     'host not found': 'Ведущий не найден.',
+    'role is not assigned yet': 'Роль ещё не назначена. Обратитесь к администратору.',
+    'registration required': 'Требуется регистрация.',
+    'forbidden': 'Доступ запрещён.',
   };
   return known[message] ?? message;
 }
@@ -72,6 +76,11 @@ export interface MeetingResponse {
   };
 }
 
+export interface GuestAuthResponse {
+  user: { id: string; displayName: string; role: string; guest?: boolean };
+  token: string;
+}
+
 export const authApi = {
   login: (email: string, password: string) =>
     request<AuthResponse>('/api/auth/login', {
@@ -83,6 +92,13 @@ export const authApi = {
     request<AuthResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password, displayName }),
+    }),
+
+  // Вход гостя по нику: без регистрации и пароля, роль member на стороне бэкенда
+  guestLogin: (displayName: string) =>
+    request<GuestAuthResponse>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ displayName }),
     }),
 
   me: () => request<User>('/api/me'),

@@ -46,6 +46,8 @@ function RoleSelect() {
       return;
     }
 
+    const nextParam = new URLSearchParams(window.location.search).get('next');
+
     setLoading(true);
     try {
       if (role === 'organizer') {
@@ -55,25 +57,21 @@ function RoleSelect() {
         }
         const result = await authApi.login(login.trim().toLowerCase(), password);
         tokenStorage.set(result.token);
-        localStorage.setItem('awareness-days-role-pending', JSON.stringify({ role, displayName: result.user.displayName || trimmedName }));
-        window.location.href = '/dashboard';
+        localStorage.setItem(
+          'awareness-days-role-pending',
+          JSON.stringify({ role, displayName: result.user.displayName || trimmedName }),
+        );
+        window.location.href = nextParam || '/dashboard';
       } else {
-        // ДЛЯ УЧАСТНИКА: Бэкенд требует JWT. 
-        // Регистрируем гостя на лету (или логиним, если он уже есть)
-        const guestEmail = `guest_${Date.now()}@test.ru`;
-        const guestPassword = 'password12345'; // Минимум 10 символов
-        
-        try {
-          const result = await authApi.register(guestEmail, guestPassword, trimmedName);
-          tokenStorage.set(result.token);
-        } catch (err) {
-          // Если вдруг ошибка, пробуем залогиниться (на случай если email совпал)
-          const result = await authApi.login(guestEmail, guestPassword);
-          tokenStorage.set(result.token);
-        }
-
-        localStorage.setItem('awareness-days-role-pending', JSON.stringify({ role, displayName: trimmedName }));
-        window.location.href = '/'; // Или на страницу ожидания встречи
+        // Гость: без регистрации, роль member приходит в токене
+        const result = await authApi.guestLogin(trimmedName);
+        tokenStorage.set(result.token);
+        localStorage.setItem(
+          'awareness-days-role-pending',
+          JSON.stringify({ role, displayName: trimmedName }),
+        );
+        // Если пришли по ссылке на встречу — возвращаемся туда, иначе на главную
+        window.location.href = nextParam || '/';
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось выполнить вход.');
@@ -110,7 +108,7 @@ function RoleSelect() {
             <p className="card-subtitle" style={{ whiteSpace: 'pre-line' }}>
               {isOrganizer
                 ? 'Войдите в свой аккаунт, чтобы\nсоздать новую встречу'
-                : 'Выберите, как вы хотите войти'}
+                : 'Укажите имя, чтобы войти на встречу'}
             </p>
           </div>
 
@@ -133,7 +131,6 @@ function RoleSelect() {
               className={`role-tab${isOrganizer ? ' active' : ''}`}
               onClick={() => setRole('organizer')}
             >
-              {/* Кастомная иконка короны */}
               <svg width="20" height="14" viewBox="0 0 20 14" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M9.75 0.75L6.136 6.75L0.75 3.25L2.25 13.25H17.25L18.75 3.25L13.364 6.75L9.75 0.75Z" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"/>
               </svg>
@@ -143,7 +140,6 @@ function RoleSelect() {
 
           {/* Форма */}
           <form className="role-form" onSubmit={submit}>
-            {/* Поля логина и пароля только для ведущего */}
             {isOrganizer && (
               <>
                 <label className="field">
@@ -183,11 +179,9 @@ function RoleSelect() {
               </>
             )}
 
-            {/* Поле имени для всех */}
             <label className="field">
               <span className="field-label">Ваше имя</span>
               <div className="input-shell">
-                {/* Кастомная иконка профиля */}
                 <svg width="31" height="24" viewBox="0 0 31 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
                   <path d="M4.60417 0.75H25.4167C27.5453 0.75 29.2708 2.47557 29.2708 4.60417V19.25C29.2708 21.3786 27.5453 23.1042 25.4167 23.1042H4.60417C2.47557 23.1042 0.75 21.3786 0.75 19.25V4.60417C0.75 2.47557 2.47557 0.75 4.60417 0.75Z" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"/>
                   <path d="M12.6979 9.61458C12.6979 11.3175 11.3175 12.6979 9.61458 12.6979C7.91171 12.6979 6.53125 11.3175 6.53125 9.61458C6.53125 7.91171 7.91171 6.53125 9.61458 6.53125C11.3175 6.53125 12.6979 7.91171 12.6979 9.61458Z" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"/>
@@ -214,8 +208,6 @@ function RoleSelect() {
             </button>
           </form>
 
-          {/* Блок ожидания встречи — внизу, после кнопки «Войти», как на макете.
-              Показываем только для участника */}
           {!isOrganizer && (
             <div className="role-info role-info-member">
               <div className="role-info-icon">

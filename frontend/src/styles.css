@@ -1574,8 +1574,13 @@ button.join-cam-badge.active {
 
 /* ===== Блок «Звук» по макету: внутренние отступы 10, между элементами 15 ===== */
 .join-sound {
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  align-self: stretch;
   gap: 15px;
+  min-height: 0;
 }
 .join-sound-title {
   margin: 0;
@@ -1801,6 +1806,57 @@ button.join-cam-badge.active {
   0%, 100% { box-shadow: 0 0 0 0 rgba(18, 183, 106, 0.5); }
   50% { box-shadow: 0 0 0 6px rgba(18, 183, 106, 0); }
 }
+
+.room-header-right {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.room-record-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #F4F6F9;
+  border: 1px solid #E5E7EB;
+  border-radius: 100px;
+  padding: clamp(6px, 0.8vw, 12px) clamp(12px, 1.6vw, 24px);
+  font-size: clamp(14px, 1.2vw, 20px);
+  font-weight: 600;
+  color: #1F2937;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.room-record-btn:hover:not(:disabled) {
+  background: #FFFFFF;
+}
+
+.room-record-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.room-record-btn.recording {
+  background: #FEF2F2;
+}
+
+.room-record-btn.finished {
+  background: #ECFDF3;
+}
+
+
+@keyframes room-rec-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
 .room-timer {
   display: flex;
   align-items: center;
@@ -2583,6 +2639,7 @@ button.join-cam-badge.active {
 
 .join-sound > .join-sound-divider {
   flex: 0 0 1px !important;
+  width: 100%;
   height: 1px;
   min-height: 1px;
   margin: 0;
@@ -2803,7 +2860,7 @@ button.join-cam-badge.active {
   overflow: hidden;
   border: 2px solid transparent;
 }
-.room-page .room-participant-tile.active { border-color: #3474EC; }
+.room-page .room-participant-tile.active { border: none; }
 .room-page .room-tile-avatar { width: 100%; height: 100%; }
 .room-page .room-avatar-img { width: 100%; height: 100%; object-fit: cover; }
 .room-page .room-tile-user-icon {
@@ -3806,5 +3863,104 @@ button.join-cam-badge.active {
     flex: 0 0 80px;
     width: 80px;
     min-width: 80px;
+  }
+}
+
+/* =========================================
+   ФИНАЛЬНАЯ ПРАВКА БЛОКА «ЗВУК»
+   1) Элементы распределяются по всей высоте колонки
+      до нижнего отступа (space-between).
+   2) Возвращены исходные размеры макета —
+      ничего не мельче и не уже, чем было задумано.
+   ========================================= */
+
+.join-card .join-sound {
+  justify-content: space-between;
+  align-self: stretch;
+  height: 100%;
+}
+
+/* Линия-разделитель — до правого края кнопки проверки */
+.join-card .join-sound > .join-sound-divider {
+  width: 100%;
+  margin: 0;
+}
+
+/* Исходные размеры макета на десктопе (не ужимаются clamp'ами) */
+@media (min-width: 769px) {
+  .join-card .join-camera-title,
+  .join-card .join-sound-title {
+    font-size: 30px;
+  }
+  .join-card .join-camera-label,
+  .join-card .join-sound-subtitle {
+    font-size: 20px;
+  }
+  .join-card .join-camera-row .join-select-trigger,
+  .join-card .join-sound .join-select-trigger {
+    height: 56px;
+    font-size: 18px;
+  }
+  .join-card .join-sound .join-sound-row {
+    min-height: 48px;
+  }
+  .join-card .join-sound .join-outline-btn {
+    height: 48px;
+    font-size: 16px;
+  }
+  .join-card .join-sound .join-volume-value {
+    font-size: 18px;
+  }
+  .join-card .join-wave {
+    gap: 7px;
+  }
+  .join-card .join-wave-bar {
+    width: 9px;
+  }
+}
+
+/* =========================================
+   ФИНАЛЬНАЯ ПРАВКА БЛОКА «КАМЕРА»
+   Те же принципы, что и у «Звука»:
+   колонка на всю высоту карточки, элементы
+   giữ исходные размеры и не ужимаются при сужении.
+   ========================================= */
+
+.join-card .join-camera {
+  justify-content: space-between;
+  align-self: stretch;
+  height: 100%;
+}
+
+/* Превью забирает всю свободную высоту колонки
+   и не схлопывается, когда экран сужается */
+.join-card .join-camera-preview {
+  flex: 1 1 auto;
+  min-height: clamp(200px, 22vw, 300px);
+}
+
+/* Исходные размеры макета на десктопе — без clamp-ужимания */
+@media (min-width: 769px) {
+  .join-card .join-camera-title {
+    font-size: 30px;
+  }
+  .join-card .join-camera-label {
+    font-size: 20px;
+  }
+  .join-card .join-camera-row {
+    min-height: 48px;
+  }
+  .join-card .join-camera-row .join-select-trigger {
+    height: 56px;
+    font-size: 18px;
+  }
+  .join-card .join-camera-row .join-select-chevron {
+    width: 24px;
+    height: 24px;
+  }
+  .join-card .join-camera-toggle .join-switch {
+    width: 52px;
+    height: 32px;
+    flex-shrink: 0;
   }
 }
