@@ -8,7 +8,7 @@ import {
 import {
   Room, RoomEvent, Track,
   RemoteTrack, RemoteTrackPublication, RemoteParticipant,
-  LocalTrackPublication,
+  LocalTrackPublication, TrackPublication,
 } from 'livekit-client';
 import { tokenStorage } from './api';
 
@@ -57,7 +57,20 @@ type DeviceState = 'loading' | 'ready' | 'denied' | 'missing' | 'error';
 type MicTestState = 'idle' | 'recording' | 'playing' | 'done' | 'error';
 type RecordState = 'idle' | 'recording' | 'finished';
 
+interface RemoteMediaItem {
+  sid: string;
+  track: RemoteTrack;
+  participantId: string;
+  participantName: string;
+  kind: 'cam' | 'mic';
+  muted: boolean;
+}
+
 const STORAGE_SETTINGS = 'awareness-days-device-settings';
+// Магическая строка в чате — сигнал «встреча завершена ведущим».
+// Backend просто рассылает её всем в комнате через hub.Broadcast.
+// Гости в onmessage ловят её и уходят на /role.
+const MEETING_ENDED_SENTINEL = '__AWARENESS_MEETING_ENDED__';
 
 function errToState(e: unknown): DeviceState {
   const name = (e as { name?: string })?.name;
@@ -150,6 +163,59 @@ function LevelMeter({ level, active }: { level: number; active: boolean }) {
   );
 }
 
+/* ---------- Удалённое видео ---------- */
+function RemoteVideo({ track, className }: { track: RemoteTrack; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !track) return;
+    try {
+      track.attach(el);
+      el.play().catch(() => {});
+    } catch (e) {
+      console.warn('[RemoteVideo] attach failed', e);
+    }
+    return () => {
+      try { track.detach(el); } catch { /* ignore */ }
+    };
+  }, [track]);
+
+  return <video ref={ref} autoPlay playsInline className={className} />;
+}
+
+/* ---------- Удалённое аудио ---------- */
+function RemoteAudio({ track, muted, volume }: { track: RemoteTrack; muted: boolean; volume: number }) {
+  const ref = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !track) return;
+    try {
+      track.attach(el);
+      el.muted = muted;
+      el.volume = Math.max(0, Math.min(1, volume / 100));
+      el.play().catch(() => {});
+    } catch (e) {
+      console.warn('[RemoteAudio] attach failed', e);
+    }
+    return () => {
+      try { track.detach(el); } catch { /* ignore */ }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.muted = muted;
+    el.volume = Math.max(0, Math.min(1, volume / 100));
+    if (!muted) el.play().catch(() => {});
+  }, [muted, volume]);
+
+  return <audio ref={ref} autoPlay playsInline style={{ display: 'none' }} />;
+}
+
 function JoinMeeting() {
   const [user, setUser] = useState({ id: '', displayName: 'Пользователь', role: 'member' });
   const [meeting, setMeeting] = useState<Meeting | null>(null);
@@ -180,7 +246,7 @@ function JoinMeeting() {
   const [volume, setVolume] = useState(60);
   const [level, setLevel] = useState(0);
   const [testing, setTesting] = useState(false);
-  const [micTest] = useState<MicTestState>('idle');
+  const [micTest, setMicTest] = useState<MicTestState>('idle');
 
   // Комната
   const [joining, setJoining] = useState(false);
@@ -198,7 +264,7 @@ function JoinMeeting() {
   const [sharing, setSharing] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [remoteScreen, setRemoteScreen] = useState<{ stream: MediaStream; participantId: string; participantName: string } | null>(null);
-  const [remoteMedia, setRemoteMedia] = useState<Array<{ sid: string; track: RemoteTrack; participantId: string; participantName: string }>>([]);
+  const [remoteMedia, setRemoteMedia] = useState<RemoteMediaItem[]>([]);
   const [lkRoom, setLkRoom] = useState<Room | null>(null);
   const [tokenCanShare, setTokenCanShare] = useState(false);
 
@@ -215,14 +281,32 @@ function JoinMeeting() {
   const lkRoomRef = useRef<Room | null>(null);
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
+  const volumeRef = useRef(60);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const mediaSyncChainRef = useRef<Promise<void>>(Promise.resolve());
   const isHostRef = useRef(false);
+  // Защита от повторного срабатывания: хост сам только что отправил сентинел,
+  // он получит своё же сообщение обратно через hub.Broadcast — не должен уйти на /role.
+  const isEndingRef = useRef(false);
+  const micRecRef = useRef<MediaRecorder | null>(null);
+  const micTestAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const sinkSupported = typeof HTMLAudioElement !== 'undefined' && 'setSinkId' in HTMLAudioElement.prototype;
 
   useEffect(() => { micOnRef.current = micOn; }, [micOn]);
   useEffect(() => { camOnRef.current = camOn; }, [camOn]);
+  useEffect(() => { volumeRef.current = volume; }, [volume]);
+
+  // Агрегируем mute-статус по каждому remote-участнику из remoteMedia
+  const remoteStatus = useMemo(() => {
+    const result: Record<string, { mic: boolean; cam: boolean }> = {};
+    for (const item of remoteMedia) {
+      if (!result[item.participantId]) result[item.participantId] = { mic: false, cam: false };
+      if (item.kind === 'mic') result[item.participantId].mic = !item.muted;
+      if (item.kind === 'cam') result[item.participantId].cam = !item.muted;
+    }
+    return result;
+  }, [remoteMedia]);
 
   // Список участников с корректными локальными/удалёнными статусами
   const participants = useMemo<Participant[]>(() => {
@@ -230,17 +314,18 @@ function JoinMeeting() {
     const micReadyLocal = micState === 'ready';
     return rawParticipants.map((p): Participant => {
       const isSelf = p.id === user.id;
+      const r = remoteStatus[p.id];
       return {
         id: p.id,
         name: p.displayName,
         role: isSelf ? 'you' : p.isHost ? 'host' : 'member',
         isHost: p.isHost,
         canShareScreen: p.canShareScreen,
-        micOn: isSelf ? (micOn && micReadyLocal) : !!p.micOn,
-        camOn: isSelf ? (camOn && camReadyLocal) : !!p.camOn,
+        micOn: isSelf ? (micOn && micReadyLocal) : !!r?.mic,
+        camOn: isSelf ? (camOn && camReadyLocal) : !!r?.cam,
       };
     });
-  }, [rawParticipants, user.id, micOn, micState, camOn, camState]);
+  }, [rawParticipants, user.id, micOn, micState, camOn, camState, remoteStatus]);
 
   const hostId = useMemo(
     () => rawParticipants.find((p) => p.isHost)?.id,
@@ -252,13 +337,27 @@ function JoinMeeting() {
     [rawParticipants, user.id],
   );
   const canShareScreen = selfParticipant?.canShareScreen ?? tokenCanShare;
-  // fallback на tokenCanShare: у ведущего /video-token возвращает canShareScreen=true,
-  // так что кнопка записи/логика ведущего работают даже до прихода participants
   const isHost = selfParticipant?.isHost ?? tokenCanShare;
 
   useEffect(() => {
     isHostRef.current = isHost;
   }, [isHost]);
+
+  // Тумблер камеры: mute/unmute LiveKit-публикации (не MediaStreamTrack.enabled)
+  useEffect(() => {
+    const pub = camPubRef.current;
+    if (!pub?.track) return;
+    if (camOn) void pub.track.unmute().catch(() => {});
+    else void pub.track.mute().catch(() => {});
+  }, [camOn]);
+
+  // Тумблер микрофона: mute/unmute LiveKit-публикации
+  useEffect(() => {
+    const pub = micPubRef.current;
+    if (!pub?.track) return;
+    if (micOn) void pub.track.unmute().catch(() => {});
+    else void pub.track.mute().catch(() => {});
+  }, [micOn]);
 
   // Сериализованная синхронизация локальных треков с LiveKit
   const requestMediaSync = () => {
@@ -285,7 +384,7 @@ function JoinMeeting() {
                 source: Track.Source.Camera,
               });
               camPubRef.current = pub;
-              vTrack.enabled = camOnRef.current;
+              if (!camOnRef.current) await pub.track?.mute().catch(() => {});
               console.log('[LiveKit] published camera', pub.trackSid);
             } catch (e) {
               console.warn('Не удалось опубликовать камеру в LiveKit:', e);
@@ -317,7 +416,7 @@ function JoinMeeting() {
                 source: Track.Source.Microphone,
               });
               micPubRef.current = pub;
-              aTrack.enabled = micOnRef.current;
+              if (!micOnRef.current) await pub.track?.mute().catch(() => {});
               console.log('[LiveKit] published microphone', pub.trackSid);
             } catch (e) {
               console.warn('Не удалось опубликовать микрофон в LiveKit:', e);
@@ -405,14 +504,6 @@ function JoinMeeting() {
     }
   }, [remoteScreen]);
 
-  useEffect(() => {
-    document.querySelectorAll<HTMLAudioElement>('.room-page audio').forEach((audio) => {
-      audio.muted = !soundOn;
-      audio.volume = volume / 100;
-      if (soundOn) audio.play().catch(() => {});
-    });
-  }, [soundOn, volume, remoteMedia]);
-
   // Скролл чата вниз
   useEffect(() => {
     if (chatOpen) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -425,7 +516,6 @@ function JoinMeeting() {
     const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
     const jwt = tokenStorage.get();
 
-    // Гость без токена → на /role, вернёмся сюда же после регистрации
     if (window.location.pathname.startsWith('/meetings/') && linkToken && !jwt) {
       const returnTo = window.location.pathname + window.location.search;
       window.location.href = `/role?next=${encodeURIComponent(returnTo)}`;
@@ -545,13 +635,14 @@ function JoinMeeting() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Привязка локальных видео (preview + room) к videoStream.
   useEffect(() => {
     [previewRef.current, roomVideoRef.current].forEach((el) => {
       if (!el) return;
       el.srcObject = videoStream;
       if (videoStream) el.play().catch(() => {});
     });
-  }, [videoStream, joined, chatOpen, participantsOpen]);
+  }, [videoStream, joined, chatOpen, participantsOpen, camOn]);
 
   // Живой уровень микрофона
   useEffect(() => {
@@ -584,11 +675,128 @@ function JoinMeeting() {
     };
   }, [audioStream]);
 
-  /* ---------- Тест динамиков (заглушка) ---------- */
+  // Авто-сброс micTest из done/error → idle
+  useEffect(() => {
+    if (micTest !== 'done' && micTest !== 'error') return;
+    const id = window.setTimeout(() => setMicTest('idle'), 3000);
+    return () => window.clearTimeout(id);
+  }, [micTest]);
+
+  // Очистка mic-теста при размонтировании
+  useEffect(() => {
+    return () => {
+      if (micRecRef.current && micRecRef.current.state !== 'inactive') {
+        try { micRecRef.current.stop(); } catch { /* ignore */ }
+      }
+      if (micTestAudioRef.current) {
+        try { micTestAudioRef.current.pause(); } catch { /* ignore */ }
+        micTestAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  /* ---------- Проверка звука (Web Audio beep) ---------- */
   const playTest = async () => {
     if (testing) return;
     setTesting(true);
-    setTimeout(() => setTesting(false), 1000);
+    try {
+      const Ctor = window.AudioContext || (window as any).webkitAudioContext;
+      if (!Ctor) {
+        window.setTimeout(() => setTesting(false), 500);
+        return;
+      }
+      const ctx = new Ctor();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      const v = Math.max(0, Math.min(1, volumeRef.current / 100));
+      gain.gain.value = v * 0.3;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      window.setTimeout(() => {
+        try { osc.stop(); ctx.close().catch(() => {}); } catch { /* ignore */ }
+        setTesting(false);
+      }, 1000);
+    } catch {
+      setTesting(false);
+    }
+  };
+
+  /* ---------- Проверка микрофона (запись 3с → воспроизведение) ---------- */
+  const runMicTest = async () => {
+    if (micTest === 'recording' || micTest === 'playing') return;
+    if (typeof MediaRecorder === 'undefined') {
+      setMicTest('error');
+      return;
+    }
+    const stream = audioStreamRef.current;
+    if (!stream) {
+      setMicTest('error');
+      return;
+    }
+    const track = stream.getAudioTracks()[0] ?? null;
+    const wasEnabled = track?.enabled ?? true;
+    if (track) track.enabled = true;
+
+    try {
+      const chunks: BlobPart[] = [];
+      const rec = new MediaRecorder(stream);
+      micRecRef.current = rec;
+
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+
+      rec.onerror = () => {
+        if (track) track.enabled = wasEnabled;
+        setMicTest('error');
+      };
+
+      rec.onstop = () => {
+        if (track) track.enabled = wasEnabled;
+        try {
+          const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audio.volume = Math.max(0, Math.min(1, volumeRef.current / 100));
+          micTestAudioRef.current = audio;
+          setMicTest('playing');
+
+          const cleanup = () => {
+            try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+            micTestAudioRef.current = null;
+          };
+
+          audio.onended = () => {
+            cleanup();
+            setMicTest('done');
+          };
+          audio.onerror = () => {
+            cleanup();
+            setMicTest('error');
+          };
+          audio.play().catch(() => {
+            cleanup();
+            setMicTest('error');
+          });
+        } catch {
+          setMicTest('error');
+        }
+      };
+
+      setMicTest('recording');
+      rec.start();
+      window.setTimeout(() => {
+        if (rec.state !== 'inactive') {
+          try { rec.stop(); } catch { /* ignore */ }
+        }
+      }, 3000);
+    } catch {
+      if (track) track.enabled = wasEnabled;
+      setMicTest('error');
+    }
   };
 
   /* ---------- Демонстрация экрана ---------- */
@@ -643,6 +851,25 @@ function JoinMeeting() {
   const toggleScreenShare = () => {
     if (sharing) void stopScreenShare();
     else void startScreenShare();
+  };
+
+  // Реакция на сентинел «встреча завершена» от ведущего.
+  // Хост игнорирует (он сам сейчас отправляет и идёт на /results);
+  // гости отключаются и уходят на /role.
+  const handleRemoteMeetingEnded = () => {
+    if (isHostRef.current || isEndingRef.current) return;
+    console.log('[ws] meeting ended by host');
+    camPubRef.current = null;
+    micPubRef.current = null;
+    if (lkRoomRef.current) {
+      const r = lkRoomRef.current;
+      lkRoomRef.current = null;
+      try { void r.disconnect(); } catch { /* ignore */ }
+    }
+    videoStreamRef.current?.getTracks().forEach((t) => t.stop());
+    audioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    try { wsRef.current?.close(); } catch { /* ignore */ }
+    window.location.href = '/role';
   };
 
   /* ---------- ПОДКЛЮЧЕНИЕ ---------- */
@@ -706,12 +933,21 @@ function JoinMeeting() {
         switch (data.type) {
           case 'history': {
             const ch = data.channel as 'chat' | 'questions';
-            const msgs: ChatMessage[] = Array.isArray(data.messages) ? data.messages : [];
-            setChatMessages((prev) => [...prev.filter((m) => m.channel !== ch), ...msgs]);
+            const raw: ChatMessage[] = Array.isArray(data.messages) ? data.messages : [];
+            // Сентинел не показываем в чате, даже если он остался в истории из БД
+            const filtered = raw.filter((m) => m.text !== MEETING_ENDED_SENTINEL);
+            setChatMessages((prev) => [...prev.filter((m) => m.channel !== ch), ...filtered]);
             break;
           }
           case 'message': {
-            if (data.message) setChatMessages((prev) => [...prev, data.message]);
+            if (data.message) {
+              if (data.message.text === MEETING_ENDED_SENTINEL) {
+                // Сигнал «встреча завершена» от ведущего. В чат не добавляем.
+                handleRemoteMeetingEnded();
+              } else {
+                setChatMessages((prev) => [...prev, data.message]);
+              }
+            }
             break;
           }
           case 'participants': {
@@ -725,21 +961,8 @@ function JoinMeeting() {
             break;
           }
           case 'meeting_ended': {
-            // Ведущий завершил встречу — гостей перекидываем на /role.
-            // Хост сам уходит на /meetings/<token>/results через leaveMeeting.
-            if (isHostRef.current) break;
-            console.log('[ws] meeting ended by host');
-            camPubRef.current = null;
-            micPubRef.current = null;
-            if (lkRoomRef.current) {
-              const r = lkRoomRef.current;
-              lkRoomRef.current = null;
-              try { void r.disconnect(); } catch { /* ignore */ }
-            }
-            videoStreamRef.current?.getTracks().forEach((t) => t.stop());
-            audioStreamRef.current?.getTracks().forEach((t) => t.stop());
-            try { wsRef.current?.close(); } catch { /* ignore */ }
-            window.location.href = '/role';
+            // На случай, если бэк когда-нибудь добавит прямой тип
+            handleRemoteMeetingEnded();
             break;
           }
           case 'error': {
@@ -803,20 +1026,27 @@ function JoinMeeting() {
             return;
           }
 
-          if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
-            setRemoteMedia((current) => {
-              if (current.some((item) => item.sid === pub.trackSid)) return current;
-              return [...current, {
-                sid: pub.trackSid,
-                track,
-                participantId: participant.identity,
-                participantName: participant.name || participant.identity,
-              }];
-            });
-          }
+          let kind: 'cam' | 'mic' | null = null;
+          if (track.kind === Track.Kind.Audio) kind = 'mic';
+          else if (track.kind === Track.Kind.Video && pub.source === Track.Source.Camera) kind = 'cam';
+
+          if (!kind) return;
+
+          setRemoteMedia((current) => {
+            if (current.some((item) => item.sid === pub.trackSid)) return current;
+            return [...current, {
+              sid: pub.trackSid,
+              track,
+              participantId: participant.identity,
+              participantName: participant.name || participant.identity,
+              kind,
+              muted: pub.isMuted,
+            }];
+          });
         };
 
         room.on(RoomEvent.TrackSubscribed, addRemoteTrack);
+
         room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, pub: RemoteTrackPublication) => {
           if (pub.source === Track.Source.ScreenShare) {
             setRemoteScreen((current) => current?.stream.getTracks().some(
@@ -826,6 +1056,19 @@ function JoinMeeting() {
           }
           setRemoteMedia((current) => current.filter((item) => item.sid !== pub.trackSid));
         });
+
+        room.on(RoomEvent.TrackMuted, (pub: TrackPublication) => {
+          setRemoteMedia((current) =>
+            current.map((item) => item.sid === pub.trackSid ? { ...item, muted: true } : item),
+          );
+        });
+
+        room.on(RoomEvent.TrackUnmuted, (pub: TrackPublication) => {
+          setRemoteMedia((current) =>
+            current.map((item) => item.sid === pub.trackSid ? { ...item, muted: false } : item),
+          );
+        });
+
         room.on(RoomEvent.ParticipantDisconnected, (participant: RemoteParticipant) => {
           setRemoteMedia((current) => current.filter((item) => item.participantId !== participant.identity));
           setRemoteScreen((current) => current?.participantId === participant.identity ? null : current);
@@ -835,7 +1078,6 @@ function JoinMeeting() {
         try { await room.startAudio(); } catch { /* ignore */ }
         if (cancelled) { await room.disconnect(); return; }
 
-        // Подхватываем публикации участников, которые уже находились в комнате к моменту подключения.
         room.remoteParticipants.forEach((participant) => {
           participant.trackPublications.forEach((publication) => {
             if (publication.isSubscribed && publication.track) {
@@ -870,6 +1112,11 @@ function JoinMeeting() {
   const sendMessage = () => {
     const text = chatInput.trim();
     if (!text) return;
+    // Защита: пользователь случайно не отправит «магическую» строку вручную
+    if (text === MEETING_ENDED_SENTINEL) {
+      setChatInput('');
+      return;
+    }
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       console.warn('WebSocket не подключён — сообщение не отправлено');
       return;
@@ -909,8 +1156,27 @@ function JoinMeeting() {
 
     if (isHost) {
       // === Ведущий завершает встречу ===
+      // Защита от гонки: свой же сентинел вернётся через broadcast — не уходим на /role
+      isEndingRef.current = true;
 
-      // 1. Остановить запись (если активна)
+      // 1. Распространяем сигнал «встреча завершена» через чат-канал WS.
+      //    Backend сохранит и разошлёт всем в комнате. Гости в onmessage
+      //    вызовут handleRemoteMeetingEnded() и уйдут на /role.
+      try {
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({
+            type: 'message',
+            channel: 'chat',
+            text: MEETING_ENDED_SENTINEL,
+          }));
+          console.log('[ws] sent meeting-ended sentinel');
+        }
+      } catch { /* ignore */ }
+
+      // 2. Даём backend разослать сентинел гостям (broadcast ~мгновенный)
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      // 3. Останавливаем запись, если активна
       let stoppedNow = false;
       if (linkToken && jwt && recordState === 'recording') {
         try {
@@ -923,16 +1189,7 @@ function JoinMeeting() {
         } catch { /* ignore */ }
       }
 
-      // 2. Уведомить всех гостей, что встреча завершена
-      try {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'meeting_ended' }));
-          // Даём серверу время разослать событие
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-      } catch { /* ignore */ }
-
-      // 3. Дать Egress время завершить файл до закрытия комнаты
+      // 4. Даём Egress время завершить файл до закрытия комнаты
       if (stoppedNow) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
@@ -1051,26 +1308,23 @@ function JoinMeeting() {
 
         <main className="room-main">
           <div aria-hidden="true" style={{ display: 'none' }}>
-            {remoteMedia.filter((item) => item.track.kind === Track.Kind.Audio).map((item) => (
-              <audio
-                key={item.sid}
-                autoPlay
-                ref={(element) => {
-                  if (element) {
-                    item.track.attach(element);
-                    element.muted = !soundOn;
-                    element.volume = volume / 100;
-                  }
-                }}
-              />
-            ))}
+            {remoteMedia
+              .filter((item) => item.kind === 'mic' && !item.muted)
+              .map((item) => (
+                <RemoteAudio
+                  key={item.sid}
+                  track={item.track}
+                  muted={!soundOn}
+                  volume={volume}
+                />
+              ))}
           </div>
           {chatOpen && (
             <aside className="room-sidebar">
               <div className="room-sidebar-header">
                 <h3 className="room-sidebar-title">
                   {chatTab === 'chat' ? <MessageSquare size={20} /> : <HelpCircle size={20} />}
-                  {chatTab === 'chat' ? 'Чат встречи' : 'Вопросы'}
+                  <span className="room-sidebar-label">{chatTab === 'chat' ? 'Чат встречи' : 'Вопросы'}</span>
                 </h3>
                 <button className="room-sidebar-close" onClick={() => setChatOpen(false)}>
                   <X size={20} />
@@ -1081,13 +1335,13 @@ function JoinMeeting() {
                   className={`room-chat-tab ${chatTab === 'chat' ? 'active' : ''}`}
                   onClick={() => setChatTab('chat')}
                 >
-                  <MessageSquare size={16} /> Чат
+                  <MessageSquare size={16} /><span className="room-tab-label">Чат</span>
                 </button>
                 <button
                   className={`room-chat-tab ${chatTab === 'questions' ? 'active' : ''}`}
                   onClick={() => setChatTab('questions')}
                 >
-                  <HelpCircle size={16} /> Вопросы
+                  <HelpCircle size={16} /><span className="room-tab-label">Вопросы</span>
                 </button>
               </div>
               <div className="room-chat-messages">
@@ -1183,21 +1437,12 @@ function JoinMeeting() {
               </div>
               {otherParticipants.slice(0, 2).map((p) => {
                 const participantVideo = remoteMedia.find(
-                  (item) => item.participantId === p.id && item.track.kind === Track.Kind.Video,
+                  (item) => item.participantId === p.id && item.kind === 'cam' && !item.muted,
                 );
                 return (
                   <div key={p.id} className="room-participant-tile">
                     {participantVideo ? (
-                      <video
-                        autoPlay
-                        playsInline
-                        className="room-tile-video"
-                        ref={(element) => {
-                          if (element && participantVideo.track) {
-                            participantVideo.track.attach(element);
-                          }
-                        }}
-                      />
+                      <RemoteVideo track={participantVideo.track} className="room-tile-video" />
                     ) : (
                       <UserRound size={48} className="room-tile-user-icon" />
                     )}
@@ -1219,7 +1464,9 @@ function JoinMeeting() {
             <aside className="room-sidebar">
               <div className="room-sidebar-header">
                 <h3 className="room-sidebar-title">
-                  <Users size={20} /> Участники ({participants.length})
+                  <Users size={20} />
+                  <span className="room-sidebar-label">Участники</span>
+                  <span className="room-sidebar-count">({participants.length})</span>
                 </h3>
                 <button className="room-sidebar-close" onClick={() => setParticipantsOpen(false)}>
                   <X size={20} />
@@ -1408,12 +1655,12 @@ function JoinMeeting() {
               onChange={(id) => { setMicId(id); requestAudio(id || undefined); }}
             />
             <div className="join-sound-row">
-              <LevelMeter level={level} active={micReady && (micOn || micTest === 'recording')} />
+              <LevelMeter level={level} active={micTest === 'recording'} />
               <button
                 type="button"
                 className={`join-outline-btn ${micTest === 'recording' ? 'recording' : ''} ${micTest === 'done' ? 'success' : ''}`}
-                onClick={() => {}}
-                disabled={micTest === 'recording' || micTest === 'playing'}
+                onClick={() => { void runMicTest(); }}
+                disabled={micTest === 'recording' || micTest === 'playing' || !micReady}
               >
                 <Mic size={18} />
                 <span>Проверить микрофон</span>

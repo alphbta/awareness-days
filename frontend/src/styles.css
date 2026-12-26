@@ -3964,3 +3964,57 @@ button.join-cam-badge.active {
     flex-shrink: 0;
   }
 }
+
+/* =========================================
+   КОМПАКТНЫЕ САЙДБАРЫ (ЧАТ / УЧАСТНИКИ)
+   Контейнерный запрос: как только сама панель
+   становится уже 260px, она переходит в icon-only
+   режим — тексты не режутся и не наезжают.
+   ========================================= */
+.room-page .room-sidebar {
+  container-type: inline-size;
+  container-name: sidebar;
+  min-width: 64px;
+  width: clamp(232px, 24vw, 340px);
+}
+.room-page .room-sidebar-title .room-sidebar-count { flex: 0 0 auto; }
+
+/* Панель узкая: только иконки, счётчик и сообщения */
+@container sidebar (max-width: 259px) {
+  .room-page .room-sidebar-header { padding: 10px 8px 8px; gap: 4px; }
+  .room-page .room-sidebar-title { gap: 4px; font-size: 14px; }
+  .room-page .room-sidebar-label { display: none; }
+  .room-page .room-sidebar-close { padding: 2px; }
+
+  .room-page .room-chat-tabs { padding: 0 8px 10px; gap: 6px; }
+  .room-page .room-chat-tab { padding: 8px 4px; gap: 0; }
+  .room-page .room-tab-label { display: none; }
+
+  .room-page .room-chat-messages { padding: 10px 8px; gap: 10px; }
+  .room-page .room-chat-author,
+  .room-page .room-chat-time { display: none; }
+  .room-page .room-chat-msg-header { gap: 0; }
+  .room-page .room-chat-msg-text { max-width: 100%; font-size: 13px; padding: 8px 10px; }
+  .room-page .room-chat-input-row { padding: 8px; gap: 4px; }
+  .room-page .room-chat-attach { display: none; }
+
+  .room-page .room-participants-search { display: none; }
+  .room-page .room-group-title { display: none; }
+  .room-page .room-user-name,
+  .room-page .room-user-mic { display: none; }
+  .room-page .room-user-row { justify-content: center; gap: 0; padding: 8px 0; }
+  .room-page .room-participants-list { padding: 4px 8px 12px; }
+}
+
+/* Совсем узкая панель (обе открыты на малом окне) */
+@container sidebar (max-width: 150px) {
+  .room-page .room-sidebar-header { flex-direction: column; gap: 2px; }
+  .room-page .room-chat-input-row .room-chat-input { font-size: 13px; }
+  .room-page .room-chat-send { padding: 4px; }
+  .room-page .room-chat-tab { padding: 6px 2px; }
+}
+
+/* В стеке (телефон / сильный зум) панель снова широкая — полный контент */
+@media (max-width: 980px) {
+  .room-page .room-sidebar { width: 100%; }
+}
